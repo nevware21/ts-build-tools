@@ -15,7 +15,7 @@
         "instance-first"
     ],
     "basePath": "./src",
-    "sourceLinkTemplate": "https://github.com/nevware21/tripwire/blob/main/lib/coverage-tools/{path}#L{line}",
+    "sourceLinkTemplate": "https://github.com/nevware21/ts-build-tools/blob/main/lib/coverage-tools/{path}#L{line}",
     "cleanOutputDir": true,
     "excludeExternals": false,
     "excludeInternal": true,

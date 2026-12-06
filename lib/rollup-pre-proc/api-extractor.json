@@ -1,0 +1,55 @@
+/**
+ * Config file for API Extractor.  For more info, please visit: https://api-extractor.com
+ */
+{
+    "$schema": "https://developer.microsoft.com/json-schemas/api-extractor/v7/api-extractor.schema.json",
+
+    "projectFolder": ".",
+
+    "mainEntryPointFilePath": "<projectFolder>/build/types/index.d.ts",
+
+    "bundledPackages": [],
+
+    "compiler": {
+        // "tsconfigFilePath": "<projectFolder>/tsconfig.json",
+    },
+
+    "apiReport": {
+        "enabled": false,
+        "reportFolder": "<projectFolder>/dist/types/"
+    },
+
+    "docModel": {
+        "enabled": false
+    },
+
+    "dtsRollup": {
+        "enabled": true,
+        "untrimmedFilePath": "<projectFolder>/dist/types/rollup-pre-proc.d.ts"
+    },
+
+    "tsdocMetadata": {
+        "enabled": false
+    },
+
+    "messages": {
+        "compilerMessageReporting": {
+            "default": {
+                "logLevel": "warning"
+            }
+        },
+        "extractorMessageReporting": {
+            "default": {
+                "logLevel": "warning"
+            },
+            "ae-missing-release-tag": {
+                "logLevel": "none"
+            }
+        },
+        "tsdocMessageReporting": {
+            "default": {
+                "logLevel": "none"
+            }
+        }
+    }
+}

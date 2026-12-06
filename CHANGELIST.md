@@ -2,6 +2,15 @@
 
 ## Changelog
 
+- [Feature] Added the new `@nevware21/rollup-pre-proc` package, a Rollup plugin that applies the `ts-preproc` directives in memory during the build.
+  - Processes individual files (`transform` hook, default) and/or the final bundle (`renderChunk` hook), with source map support.
+  - Definitions can be passed directly and/or loaded from a `ts-preproc` JSON config file.
+  - Per-file processing can be limited to the folders of a config file source group (`sourceGroup`).
+  - Excluded code is commented out by default, or completely removed with `removeExcluded: true`.
+- [Feature] `@nevware21/ts-preproc` now exports its in-memory processing API (`getLines`, `convertFile`, `undefSrc`, `DefinedState`, `DirectiveType`, `LineEnding` and the related types) for use by other tools.
+- [Bug] `@nevware21/ts-preproc` `#ifndef` checked the processing context instead of the defined symbols, so `#ifndef` blocks were always included, even when the symbol was defined.
+- [Dependencies] Raised the minimum `@nevware21/ts-utils` version to `0.20.1`.
+
 # v0.1.5 May 13th, 2026
 
 ## Changelog
