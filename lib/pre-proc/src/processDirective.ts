@@ -72,7 +72,7 @@ export const processDirective = (context: IStateContext, prefix: string, defined
         }
     } else if(defined.startsWith("ifndef ") || defined.startsWith("ifndef(")) {
         let name = defined.substring(6).trim();
-        if (objHasOwn(context, name)) {
+        if (objHasOwn(context.defs, name)) {
             context.states.push({
                 name: escapeName("!" + name),
                 state: DefinedState.NotDefined,

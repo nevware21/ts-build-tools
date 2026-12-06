@@ -5,6 +5,16 @@ import { parseArgs } from "./parseArgs";
 import { getGroupDefinitions } from "./groupDefinitions";
 import { findRepoRoot } from "./utils";
 
+// Low-level in-memory processing API (used by rollup-pre-proc and similar tools)
+export { getLines } from "./getLines";
+export type { ILine } from "./getLines";
+export { LineEnding } from "./getLines";
+export { convertFile } from "./convertFile";
+export { undefSrc } from "./undef";
+export type { IStateContext } from "./interfaces/IStateContext";
+export type { IState } from "./interfaces/IState";
+export { DefinedState, DirectiveType } from "./constants";
+export type { IPreProcFile, IPreProcDefaults, IGroups, IDefinitions, IGroupDefines } from "./interfaces/IPreProc";
 
 export function preProcess(cwd: string, cmdArgs: string[]) {
     console.log("cwd: " + cwd);

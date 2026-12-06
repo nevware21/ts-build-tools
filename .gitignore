@@ -117,6 +117,7 @@ package-lock.json
 pre-proc/LICENSE
 publish-npm/LICENSE
 coverage-tools/LICENSE
+rollup-pre-proc/LICENSE
 
 #ignore typedoc docs
 docs/**/typedoc/**

@@ -30,11 +30,12 @@ describe("getGroupProjects", () => {
         const result = getGroupProjects(publishArgs);
 
         expect(result).to.not.be.null();
-        expect(result.length).equals(3);
+        expect(result.length).equals(4);
         expect(result).deep.equals([
             "./lib/pre-proc",
             "./lib/coverage-tools",
-            "./lib/publish-npm"
+            "./lib/publish-npm",
+            "./lib/rollup-pre-proc"
         ]);
     });
 
@@ -49,11 +50,12 @@ describe("getGroupProjects", () => {
         const result = getGroupProjects(publishArgs);
 
         expect(result).to.not.be.null();
-        expect(result.length).equals(3);
+        expect(result.length).equals(4);
         expect(result).deep.equals([
             "./lib/pre-proc",
             "./lib/coverage-tools",
-            "./lib/publish-npm"
+            "./lib/publish-npm",
+            "./lib/rollup-pre-proc"
         ]);
     });
 

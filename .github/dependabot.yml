@@ -29,4 +29,9 @@ updates:
     directory: "/lib/publish-npm" # Location of package manifests
     schedule:
       interval: "weekly"
+
+  - package-ecosystem: "npm" # See documentation for possible values
+    directory: "/lib/rollup-pre-proc" # Location of package manifests
+    schedule:
+      interval: "weekly"
   
