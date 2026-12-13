@@ -397,7 +397,7 @@ to the configuration file).
 ## In-memory API
 
 The package also exports the functions that apply the directives to a source in memory, for use by
-other tools:
+other tools (such as [`@nevware21/rollup-pre-proc`](https://github.com/nevware21/ts-build-tools/tree/main/lib/rollup-pre-proc)):
 
 - `getLines(text)` splits a text into lines (`ILine[]`), keeping the line ending of each line.
 - `undefSrc(text)` restores the lines that an earlier run commented out, and `isCommentedOut(line)`

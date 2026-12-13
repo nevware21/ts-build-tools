@@ -8,7 +8,7 @@
 
 import { loadCli } from "./loadCli";
 
-// The in-memory processing API (for use by other tools)
+// The in-memory processing API (used by rollup-pre-proc and similar tools)
 export { getLines, LineEnding } from "./getLines";
 export type { ILine } from "./getLines";
 export { convertFile } from "./convertFile";

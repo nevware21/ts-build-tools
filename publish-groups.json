@@ -8,10 +8,14 @@
         "all": [
             "./lib/pre-proc",
             "./lib/coverage-tools",
-            "./lib/publish-npm"
+            "./lib/publish-npm",
+            "./lib/rollup-pre-proc"
         ],
         "preProc": [
             "./lib/pre-proc"
+        ],
+        "rollupPreProc": [
+            "./lib/rollup-pre-proc"
         ],
         "mergeCoverage": [
             "./lib/coverage-tools"
