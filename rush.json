@@ -18,6 +18,11 @@
       "packageName": "@nevware21/coverage-tools",
       "projectFolder": "lib/coverage-tools",
       "shouldPublish": true
+    },
+    {
+      "packageName": "@nevware21/rollup-pre-proc",
+      "projectFolder": "lib/rollup-pre-proc",
+      "shouldPublish": true
     }
   ]
 }

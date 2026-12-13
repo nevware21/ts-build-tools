@@ -127,6 +127,37 @@ module.exports = function (grunt) {
                         outDir: "./lib/coverage-tools/build/es6/mod"
                     }
                 ]
+            },
+            "rollup-pre-proc": {
+                tsconfig: [
+                    {
+                        name: "./lib/rollup-pre-proc/tsconfig.json",
+                        tsconfig: {
+                            compilerOptions: {
+                                target: "es5",
+                                declaration: true,
+                                declarationDir: "./build/types",
+                                removeComments: false,
+                                outDir: "./build/es5"
+                            }
+                        },
+                        outDir: "./lib/rollup-pre-proc/build/es5/mod"
+                    },
+                    {
+                        name: "./lib/rollup-pre-proc/tsconfig.json",
+                        tsconfig: {
+                            compilerOptions: {
+                                target: "es6",
+                                outDir: "./build/es6"
+                            }
+                        },
+                        outDir: "./lib/rollup-pre-proc/build/es6/mod"
+                    }
+                ]
+            },
+            "rollup-pre-proc-test": {
+                tsconfig: "./lib/rollup-pre-proc/test/tsconfig.test.json",
+                outDir: "./lib/rollup-pre-proc/test-esm"
             }
         },
         "lint": {
@@ -184,6 +215,26 @@ module.exports = function (grunt) {
                     tsconfig: "./lib/coverage-tools/tsconfig.json",
                     fix: true
                 }
+            },
+            "rollup-pre-proc": {
+                tsconfig: "./lib/rollup-pre-proc/tsconfig.json",
+                ignoreFailures: true
+            },
+            "rollup-pre-proc-test": {
+                tsconfig: "./lib/rollup-pre-proc/test/tsconfig.test.json",
+                ignoreFailures: true
+            },
+            "rollup-pre-proc-fix": {
+                options: {
+                    tsconfig: "./lib/rollup-pre-proc/tsconfig.json",
+                    fix: true
+                }
+            },
+            "rollup-pre-proc-test-fix": {
+                options: {
+                    tsconfig: "./lib/rollup-pre-proc/test/tsconfig.test.json",
+                    fix: true
+                }
             }
         }
     });
@@ -204,8 +255,12 @@ module.exports = function (grunt) {
     grunt.registerTask("coverage-tools", [ "lint:coverage-tools-fix", "ts:coverage-tools" ]);
     grunt.registerTask("coverage-tools-lint", [ "lint:coverage-tools-fix" ]);
 
-    grunt.registerTask("dolint", [ "lint:pre-proc", "lint:pre-proc-test", "lint:publish-npm", "lint:publish-npm-test", "lint:coverage-tools" ]);
-    grunt.registerTask("lint-fix", [ "lint:pre-proc-fix", "lint:pre-proc-test-fix", "lint:publish-npm-fix", "lint:publish-npm-test-fix", "lint:coverage-tools-fix" ]);
+    grunt.registerTask("rollup-pre-proc", [ "lint:rollup-pre-proc-fix", "lint:rollup-pre-proc-test-fix", "ts:rollup-pre-proc", "ts:rollup-pre-proc-test" ]);
+    grunt.registerTask("rollup-pre-proc-test", [ "lint:rollup-pre-proc-test-fix", "ts:rollup-pre-proc-test" ]);
+    grunt.registerTask("rollup-pre-proc-lint", [ "lint:rollup-pre-proc-fix", "lint:rollup-pre-proc-test-fix" ]);
+
+    grunt.registerTask("dolint", [ "lint:pre-proc", "lint:pre-proc-test", "lint:publish-npm", "lint:publish-npm-test", "lint:coverage-tools", "lint:rollup-pre-proc", "lint:rollup-pre-proc-test" ]);
+    grunt.registerTask("lint-fix", [ "lint:pre-proc-fix", "lint:pre-proc-test-fix", "lint:publish-npm-fix", "lint:publish-npm-test-fix", "lint:coverage-tools-fix", "lint:rollup-pre-proc-fix", "lint:rollup-pre-proc-test-fix" ]);
     // Whenever the "test" task is run, first clean the "tmp" dir, then run this
     // plugin's task(s), then test the result.
     // grunt.registerTask('pre-proc_test', ['clean', 'pre-proc']);

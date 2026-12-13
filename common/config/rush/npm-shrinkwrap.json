@@ -15,8 +15,10 @@
         "@rollup/plugin-json": "^6.0.0",
         "@rollup/plugin-node-resolve": "^16.0.0",
         "@rollup/plugin-strip": "^3.0.2",
+        "@rollup/pluginutils": "^5.0.0",
         "@rush-temp/coverage-tools": "file:./projects/coverage-tools.tgz",
         "@rush-temp/publish-npm": "file:./projects/publish-npm.tgz",
+        "@rush-temp/rollup-pre-proc": "file:./projects/rollup-pre-proc.tgz",
         "@rush-temp/ts-preproc": "file:./projects/ts-preproc.tgz",
         "@types/istanbul-lib-coverage": "^2.0.0",
         "@types/istanbul-lib-report": "^3.0.0",
@@ -30,6 +32,7 @@
         "istanbul-lib-coverage": "^3.0.0",
         "istanbul-lib-report": "^3.0.0",
         "istanbul-reports": "^3.0.2",
+        "magic-string": "^0.30.10",
         "rollup-plugin-cleanup": "^3.2.1",
         "rollup-plugin-minify-es": "^1.1.1",
         "ts-mocha": "^11.1.0",
@@ -864,6 +867,80 @@
         "node": ">=10.14",
         "npm": ">=6",
         "yarn": ">=1"
+      }
+    },
+    "node_modules/@rush-temp/rollup-pre-proc": {
+      "version": "0.0.0",
+      "resolved": "file:projects/rollup-pre-proc.tgz",
+      "integrity": "sha512-Y7E29ZWwfEBKkHiTcaiapoOHVtKyaH0RjaT1WSpQabV8lI87uuPyQoTtcGVPJwOCS3ag5iB+Y1oljglwUVoaKQ==",
+      "dependencies": {
+        "@microsoft/api-extractor": "^7.34.4",
+        "@nevware21/tripwire": ">= 0.1.8 < 2.x",
+        "@rollup/plugin-commonjs": "^29.0.0",
+        "@rollup/plugin-json": "^6.0.0",
+        "@rollup/plugin-node-resolve": "^16.0.0",
+        "@rollup/pluginutils": "^5.0.0",
+        "@types/mocha": "^10.0.1",
+        "codecov": "^3.8.3",
+        "copyfiles": "^2.4.1",
+        "cross-env": "^10.1.0",
+        "grunt": "^1.6.2",
+        "grunt-cli": "^1.5.0",
+        "magic-string": "^0.30.10",
+        "rollup": "^4.27.3",
+        "rollup-plugin-cleanup": "^3.2.1",
+        "ts-mocha": "^11.1.0",
+        "typedoc": "^0.27.4",
+        "typescript": "^4.9.5",
+        "uglify-js": "^3.15.5"
+      }
+    },
+    "node_modules/@rush-temp/rollup-pre-proc/node_modules/balanced-match": {
+      "version": "1.0.2",
+      "resolved": "https://registry.npmjs.org/balanced-match/-/balanced-match-1.0.2.tgz",
+      "integrity": "sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw=="
+    },
+    "node_modules/@rush-temp/rollup-pre-proc/node_modules/brace-expansion": {
+      "version": "2.1.8",
+      "resolved": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-2.1.8.tgz",
+      "integrity": "sha512-BnlDzDYQoplTsZSvPi86CNzmbcb07X8ufR8fk1zivaiEJlXJkiq1MQyDCVmlWcsWbj6aWXqHnrwwevbrm/Saig==",
+      "dependencies": {
+        "balanced-match": "^1.0.0"
+      }
+    },
+    "node_modules/@rush-temp/rollup-pre-proc/node_modules/minimatch": {
+      "version": "9.0.9",
+      "resolved": "https://registry.npmjs.org/minimatch/-/minimatch-9.0.9.tgz",
+      "integrity": "sha512-OBwBN9AL4dqmETlpS2zasx+vTeWclWzkblfZk7KTA5j3jeOONz/tRCnZomUyvNg83wL5Zv9Ss6HMJXAgL8R2Yg==",
+      "dependencies": {
+        "brace-expansion": "^2.0.2"
+      },
+      "engines": {
+        "node": ">=16 || 14 >=14.17"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/isaacs"
+      }
+    },
+    "node_modules/@rush-temp/rollup-pre-proc/node_modules/typedoc": {
+      "version": "0.27.9",
+      "resolved": "https://registry.npmjs.org/typedoc/-/typedoc-0.27.9.tgz",
+      "integrity": "sha512-/z585740YHURLl9DN2jCWe6OW7zKYm6VoQ93H0sxZ1cwHQEQrUn5BJrEnkWhfzUdyO+BLGjnKUZ9iz9hKloFDw==",
+      "dependencies": {
+        "@gerrit0/mini-shiki": "^1.24.0",
+        "lunr": "^2.3.9",
+        "markdown-it": "^14.1.0",
+        "minimatch": "^9.0.5",
+        "yaml": "^2.6.1"
+      },
+      "bin": {
+        "typedoc": "bin/typedoc"
+      },
+      "engines": {
+        "node": ">= 18"
+      },
+      "peerDependencies": {
+        "typescript": "5.0.x || 5.1.x || 5.2.x || 5.3.x || 5.4.x || 5.5.x || 5.6.x || 5.7.x || 5.8.x"
       }
     },
     "node_modules/@rush-temp/ts-preproc": {
@@ -5310,6 +5387,66 @@
           "integrity": "sha512-+/HKd6EgcQCJGh2PSjZuUitQBQynKor4wrFbRg4DtAgS1aWO+gU52xpH7M9ScGgXSYmAVS9bIJ8EzuaGw0oNAw==",
           "requires": {
             "cross-spawn": "^7.0.1"
+          }
+        }
+      }
+    },
+    "@rush-temp/rollup-pre-proc": {
+      "version": "file:projects\\rollup-pre-proc.tgz",
+      "integrity": "sha512-Y7E29ZWwfEBKkHiTcaiapoOHVtKyaH0RjaT1WSpQabV8lI87uuPyQoTtcGVPJwOCS3ag5iB+Y1oljglwUVoaKQ==",
+      "requires": {
+        "@microsoft/api-extractor": "^7.34.4",
+        "@nevware21/tripwire": ">= 0.1.8 < 2.x",
+        "@rollup/plugin-commonjs": "^29.0.0",
+        "@rollup/plugin-json": "^6.0.0",
+        "@rollup/plugin-node-resolve": "^16.0.0",
+        "@rollup/pluginutils": "^5.0.0",
+        "@types/mocha": "^10.0.1",
+        "codecov": "^3.8.3",
+        "copyfiles": "^2.4.1",
+        "cross-env": "^10.1.0",
+        "grunt": "^1.6.2",
+        "grunt-cli": "^1.5.0",
+        "magic-string": "^0.30.10",
+        "rollup": "^4.27.3",
+        "rollup-plugin-cleanup": "^3.2.1",
+        "ts-mocha": "^11.1.0",
+        "typedoc": "^0.27.4",
+        "typescript": "^4.9.5",
+        "uglify-js": "^3.15.5"
+      },
+      "dependencies": {
+        "balanced-match": {
+          "version": "1.0.2",
+          "resolved": "https://registry.npmjs.org/balanced-match/-/balanced-match-1.0.2.tgz",
+          "integrity": "sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw=="
+        },
+        "brace-expansion": {
+          "version": "2.1.8",
+          "resolved": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-2.1.8.tgz",
+          "integrity": "sha512-BnlDzDYQoplTsZSvPi86CNzmbcb07X8ufR8fk1zivaiEJlXJkiq1MQyDCVmlWcsWbj6aWXqHnrwwevbrm/Saig==",
+          "requires": {
+            "balanced-match": "^1.0.0"
+          }
+        },
+        "minimatch": {
+          "version": "9.0.9",
+          "resolved": "https://registry.npmjs.org/minimatch/-/minimatch-9.0.9.tgz",
+          "integrity": "sha512-OBwBN9AL4dqmETlpS2zasx+vTeWclWzkblfZk7KTA5j3jeOONz/tRCnZomUyvNg83wL5Zv9Ss6HMJXAgL8R2Yg==",
+          "requires": {
+            "brace-expansion": "^2.0.2"
+          }
+        },
+        "typedoc": {
+          "version": "0.27.9",
+          "resolved": "https://registry.npmjs.org/typedoc/-/typedoc-0.27.9.tgz",
+          "integrity": "sha512-/z585740YHURLl9DN2jCWe6OW7zKYm6VoQ93H0sxZ1cwHQEQrUn5BJrEnkWhfzUdyO+BLGjnKUZ9iz9hKloFDw==",
+          "requires": {
+            "@gerrit0/mini-shiki": "^1.24.0",
+            "lunr": "^2.3.9",
+            "markdown-it": "^14.1.0",
+            "minimatch": "^9.0.5",
+            "yaml": "^2.6.1"
           }
         }
       }
