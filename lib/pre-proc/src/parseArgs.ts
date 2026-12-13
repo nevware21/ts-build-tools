@@ -1,7 +1,21 @@
-import { strSplit } from "@nevware21/ts-utils";
+import { strSplit, strStartsWith } from "@nevware21/ts-utils";
 import { IPreProcArgs } from "./interfaces/IPreArgs";
 
 const DEFAULT_PREPROC_DEF = "../pre-proc.json";
+
+/**
+ * The switches that are followed by a value
+ */
+const VALUE_SWITCHES = ["-D", "-C", "-c", "-R", "-r"];
+
+/**
+ * The switches that write the help
+ */
+const HELP_SWITCHES = ["-h", "--help"];
+
+function isSwitch(theArg: string): boolean {
+    return theArg === "-restore" || VALUE_SWITCHES.indexOf(theArg) !== -1 || HELP_SWITCHES.indexOf(theArg) !== -1;
+}
 
 export function parseArgs(cwd: string, cmdArgs: string[]): IPreProcArgs {
     let preProcArgs: IPreProcArgs = {
@@ -13,40 +27,42 @@ export function parseArgs(cwd: string, cmdArgs: string[]): IPreProcArgs {
         cfgRepoRoot: null,
         restoreOnly: false,
         globalContext: {
-            defs: {},
-            states: []
+            defs: {}
         }
     };
     
     if (!cmdArgs) {
-        console.error("!!! Invalid number of arguments -- " + cmdArgs.length);
+        console.error("!!! Invalid arguments -- " + cmdArgs);
         return null;
     }
 
     let idx = 0;
     while (idx < cmdArgs.length) {
         let theArg = cmdArgs[idx];
-        if (theArg.startsWith("-")) {
+        if (strStartsWith(theArg, "-")) {
             if (theArg === "-restore") {
                 preProcArgs.restoreOnly = true;
                 console.info(" - Restoring File(s)");
-            } else if(theArg === "-D") {
+            } else if (HELP_SWITCHES.indexOf(theArg) !== -1) {
+                preProcArgs.help = true;
+                return preProcArgs;
+            } else if (VALUE_SWITCHES.indexOf(theArg) !== -1) {
+                // The value may start with a "-" (such as a file name), unless it is another switch
                 idx++;
-                if (idx < cmdArgs.length) {
-                    let name = cmdArgs[idx];
-                    preProcArgs.globalContext.defs[name] = true;
-                    console.log(` - Defining ${name}`);
+                if (idx >= cmdArgs.length || isSwitch(cmdArgs[idx])) {
+                    console.error("!!! Missing the value of switch [" + theArg + "]");
+                    return null;
                 }
-            } else if(theArg === "-C" || theArg === "-c") {
-                idx++;
-                if (idx < cmdArgs.length) {
-                    preProcArgs.preProcDef = cmdArgs[idx];
+
+                let value = cmdArgs[idx];
+                if (theArg === "-D") {
+                    preProcArgs.globalContext.defs[value] = true;
+                    console.log(` - Defining ${value}`);
+                } else if (theArg === "-C" || theArg === "-c") {
+                    preProcArgs.preProcDef = value;
                     console.log(` - Config ${preProcArgs.preProcDef}`);
-                }
-            } else if(theArg === "-R" || theArg === "-r") {
-                idx++;
-                if (idx < cmdArgs.length) {
-                    preProcArgs.cfgRepoRoot = cmdArgs[idx];
+                } else {
+                    preProcArgs.cfgRepoRoot = value;
                     console.log(` - Repo Root ${preProcArgs.cfgRepoRoot}`);
                 }
             } else {

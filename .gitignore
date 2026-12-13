@@ -113,10 +113,8 @@ package-lock.json
 .nyc_output/
 **/.nyc_output/**
 
-#ignore lib License files
-pre-proc/LICENSE
-publish-npm/LICENSE
-coverage-tools/LICENSE
+#ignore the LICENSE files copied into each package by npm-pack
+lib/*/LICENSE
 
 #ignore typedoc docs
 docs/**/typedoc/**

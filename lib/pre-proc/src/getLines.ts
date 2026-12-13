@@ -6,21 +6,67 @@
  * Licensed under the MIT license.
  */
 
-export const enum LineEnding {
+/**
+ * The line ending of a line returned by `getLines`.
+ */
+export enum LineEnding {
+    /**
+     * No line ending (the last line of the text)
+     */
     None = 0,
-    Unix = 1,       // LF
-    Mac = 2,        // CR
-    Win = 3        // CR/LF
+
+    /**
+     * LF
+     */
+    Unix = 1,
+
+    /**
+     * CR
+     */
+    Mac = 2,
+
+    /**
+     * CR LF
+     */
+    Win = 3
 }
 
+/**
+ * A line of a text, as returned by `getLines`.
+ */
 export interface ILine {
+    /**
+     * The original text of the line, without its line ending.
+     */
     orgValue: string;
+
+    /**
+     * The text of the line, without its line ending; `convertFile` updates it.
+     */
     value: string;
+
+    /**
+     * The index of the start of the line in the text.
+     */
     idx: number;
+
+    /**
+     * The length of the original text of the line, without its line ending.
+     */
     len: number;
+
+    /**
+     * The line ending that follows the line.
+     */
     ending: LineEnding
 }
 
+/**
+ * Splits a text into lines, keeping the line ending of each line (LF, CR or CR LF), so the text can
+ * be rebuilt from the lines.
+ * @param theValue - The text
+ * @returns The lines; an empty text has no lines
+ */
 export const getLines = (theValue: string) => {
     var value = "" + theValue;
     var lines: ILine[] = [];

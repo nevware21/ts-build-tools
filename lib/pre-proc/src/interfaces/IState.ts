@@ -12,5 +12,16 @@ export interface IState {
     name: string;
     state: DefinedState;
     prefix: string;
-    directive: DirectiveType
+    directive: DirectiveType;
+
+    /**
+     * `true` once a branch of the current `#if` / `#ifdef` / `#ifndef`, `#elif` and `#else` chain has
+     * been included, so the remaining `#elif` and `#else` branches of the chain are excluded.
+     */
+    taken?: boolean;
+
+    /**
+     * The 1-based number of the line of the directive that started this state, when known.
+     */
+    line?: number;
 }
