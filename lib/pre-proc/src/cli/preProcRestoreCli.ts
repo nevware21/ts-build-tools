@@ -21,7 +21,9 @@ import { IPreProcArgs } from "../interfaces/IPreArgs";
             }
         }
     
-        if (theArgs) {
+        if (theArgs && theArgs.help) {
+            showHelp(process.argv[1]);
+        } else if (theArgs) {
             let groupDef = getGroupDefinitions(theArgs);
     
             console.log(`Process [${theArgs.sourceGroup}] packages => ${groupDef.length}`);

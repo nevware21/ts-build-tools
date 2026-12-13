@@ -39,7 +39,8 @@
         "cleanBuild": "npm run clean && npm run rebuild",
         "docs": "npx typedoc",
         "rush-update": "rush update --recheck --purge --full",
-        "npm-pack": "copyfiles ../../LICENSE . && npm pack"
+        "prepack": "copyfiles -f ../../LICENSE .",
+        "npm-pack": "copyfiles -f ../../LICENSE . && npm pack"
     },
     "repository": "nevware21/ts-build-tools",
     "bugs": {
@@ -58,6 +59,7 @@
     "devDependencies": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
+        "@nevware21/ts-utils": ">= 0.20.1 < 2.x",
         "@rollup/plugin-commonjs": "^29.0.0",
         "@rollup/plugin-json": "^6.0.0",
         "@rollup/plugin-node-resolve": "^16.0.0",

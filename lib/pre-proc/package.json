@@ -27,7 +27,7 @@
         "undef"
     ],
     "engines": {
-        "node": ">=16"
+        "node": ">=18"
     },
     "bin": {
         "ts-preproc": "./dist/bin/ts-preproc.js",
@@ -54,7 +54,8 @@
         "docs": "npx typedoc",
         "rush-update": "rush update --recheck --purge --full",
         "dtsgen": "api-extractor run --local --verbose",
-        "npm-pack": "copyfiles ../../LICENSE . && npm pack"
+        "prepack": "copyfiles -f ../../LICENSE .",
+        "npm-pack": "copyfiles -f ../../LICENSE . && npm pack"
     },
     "repository": {
         "type": "git",
@@ -73,13 +74,10 @@
             "url": "https://buymeacoffee.com/nevware21"
         }
     ],
-    "dependencies": {
-        "@nevware21/ts-utils": ">= 0.12.6 < 2.x",
-        "globby": "^16.0.0"
-    },
     "devDependencies": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
+        "@nevware21/ts-utils": ">= 0.20.1 < 2.x",
         "@nevware21/coverage-tools": "0.1.5",
         "@nevware21/publish-npm": "0.1.5",
         "@rollup/plugin-commonjs": "^29.0.0",
@@ -89,6 +87,7 @@
         "@types/mocha": "^10.0.1",
         "codecov": "^3.8.3",
         "cross-env": "^10.1.0",
+        "globby": "^16.0.0",
         "grunt": "^1.6.2",
         "grunt-cli": "^1.5.0",
         "rollup": "^4.27.3",

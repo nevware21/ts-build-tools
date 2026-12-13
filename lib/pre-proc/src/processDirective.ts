@@ -6,142 +6,232 @@
  * Licensed under the MIT license.
  */
 
-import { objHasOwn } from "@nevware21/ts-utils";
+import { objHasOwn, strStartsWith, strTrim } from "@nevware21/ts-utils";
 import { DefinedState, DirectiveType } from "./constants";
 import { IState } from "./interfaces/IState";
 import { IStateContext } from "./interfaces/IStateContext";
 import { evaluateIf } from "./evaluateIf";
 
+/**
+ * The state of the file being processed by `convertFile`.
+ */
+export interface IFileStateContext extends IStateContext {
+    /**
+     * The blocks (and their current branch) that the current line is inside, from the outermost.
+     */
+    states: IState[];
+
+    /**
+     * Reports a problem with the line being processed that does not stop the processing, such as
+     * an unknown directive; when not set the problem is written to `console.error`.
+     */
+    report?: (message: string) => void;
+}
+
 const escapeName = (name: string) => {
     return (name ||"").replace(/\(/g, "[").replace(/\)/g, "]");
 }
 
-export const processDirective = (context: IStateContext, prefix: string, defined: string): IState => {
-    let currentState = context.states.length ? context.states[context.states.length - 1] : { name: "", state: DefinedState.NotSet, prefix: "", directive: DirectiveType.NotSet };
-    let theState = currentState.state;
+/**
+ * Reports a problem that does not stop the processing.
+ */
+const reportProblem = (context: IFileStateContext, message: string) => {
+    if (context.report) {
+        context.report(message);
+    } else {
+        console.error(message);
+    }
+}
 
-    //console.log(` - [${defined}] - ${theState} - ${currentState.name}`);
-    if (defined === "endif" && context.states.length > 0) {
+/**
+ * Returns the name without any enclosing parentheses, so `(NAME)` and `( (NAME) )` are `NAME`, while
+ * `(A)(B)` is not changed: while the name starts with a `(` whose matching `)` is its last character,
+ * they are removed, with the whitespace inside them.
+ */
+const removeParentheses = (name: string) => {
+    // The index of the ")" that closes each "(" (if any), found in one pass, so that removing many
+    // nested parentheses takes a time in proportion to the length of the name
+    let closing: number[] = [];
+    let open: number[] = [];
+    for (let lp = 0; lp < name.length; lp++) {
+        let ch = name.charAt(lp);
+        if (ch === "(") {
+            open.push(lp);
+        } else if (ch === ")" && open.length) {
+            closing[open.pop()] = lp;
+        }
+    }
+
+    let start = 0;
+    let end = name.length - 1;
+    while (start < end && name.charAt(start) === "(" && closing[start] === end) {
+        start++;
+        end--;
+        while (start <= end && /\s/.test(name.charAt(start))) {
+            start++;
+        }
+
+        while (end >= start && /\s/.test(name.charAt(end))) {
+            end--;
+        }
+    }
+
+    return start > 0 ? name.substring(start, end + 1) : name;
+}
+
+/**
+ * Returns the name used by `#ifdef`, `#ifndef` and `#undef`, removing a trailing `//` comment and
+ * any enclosing parentheses, so `#ifdef(NAME)`, `#ifdef (NAME)` and `#ifdef NAME // comment` check
+ * `NAME`. A name that is empty or contains spaces or other parentheses (such as `(A)(B)`) is
+ * reported.
+ */
+const getDefineName = (context: IFileStateContext, directive: string, value: string) => {
+    let name = removeParentheses(strTrim(value.replace(/\/\/.*$/, "")));
+
+    if (!name || /[\s()]/.test(name)) {
+        reportProblem(context, `Invalid name [${strTrim(value)}] for #${directive}`);
+    }
+
+    return name;
+}
+
+/**
+ * Returns `true` when one of the branches of the state's `#if` / `#elif` / `#else` chain has already
+ * been included.
+ */
+const isTaken = (state: IState) => {
+    return state.taken !== undefined ? state.taken : state.state === DefinedState.Defined;
+}
+
+/**
+ * Returns `true` when the current position is included, that is no enclosing block is excluded.
+ */
+const isActive = (context: IFileStateContext) => {
+    let states = context.states;
+    for (let lp = 0; lp < states.length; lp++) {
+        if (states[lp].state === DefinedState.NotDefined) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+const pushState = (context: IFileStateContext, included: boolean, name: string, prefix: string, directive: DirectiveType, taken: boolean) => {
+    context.states.push({
+        name: escapeName(name),
+        state: included ? DefinedState.Defined : DefinedState.NotDefined,
+        prefix,
+        directive,
+        taken
+    });
+}
+
+/**
+ * Returns `true` when the directive is the keyword alone, or the keyword followed by whitespace (such
+ * as a space or a tab), `(` or a `//` comment (such as `#ifdef// TODO`). For the keyword of an
+ * expression (when `expression` is set, for `#if` and `#elif`) any character that cannot be part of a
+ * name (that is not a letter, a digit, `_`, `$` or any other character that is not ASCII) ends the
+ * keyword, as the expression may start with it (such as `#if!DEBUG`).
+ */
+const isKeyword = (defined: string, keyword: string, expression?: boolean) => {
+    if (strStartsWith(defined, keyword)) {
+        let next = defined.charAt(keyword.length);
+
+        return !next || next === "(" || !next.trim() || defined.substring(keyword.length, keyword.length + 2) === "//" ||
+            (!!expression && !/[\w$\u0080-\uffff]/.test(next));
+    }
+
+    return false;
+}
+
+/**
+ * Returns the `#else` or `#endif` directive without the `//` comment that may follow it (such as
+ * `#endif // DEBUG`), so it is the keyword alone; other directives are returned unchanged.
+ */
+const removeEndComment = (defined: string) => {
+    return defined.replace(/^(else|endif)\s*\/\/.*$/, "$1");
+}
+
+export const processDirective = (context: IFileStateContext, prefix: string, defined: string): IState => {
+    let currentState = context.states.length ? context.states[context.states.length - 1] : null;
+
+    //console.log(` - [${defined}] - ${currentState && currentState.state} - ${currentState && currentState.name}`);
+    defined = removeEndComment(defined);
+    // A bare #elif (or #if), or one followed by a character such as ";" or "!", is an (invalid) expression,
+    // rather than an unknown directive that would leave the following lines in the previous branch (or
+    // let its #endif end the enclosing block)
+    let isElif = isKeyword(defined, "elif", true);
+    if ((defined === "endif" || defined === "else" || isElif) && !currentState) {
+        // Most likely the start of the block is missing, or a comment containing it was removed (for
+        // example by the TypeScript compiler)
+        reportProblem(context, `#${isElif ? "elif" : defined} without a matching #if, #ifdef or #ifndef`);
+        if (isElif) {
+            // Its expression is still checked, as for an #elif that is not evaluated
+            evaluateIf(context, strTrim(defined.substring(4)), "#elif", true);
+        }
+    } else if (defined === "endif") {
         context.states.pop();
-    } else if (defined === "else" && context.states.length > 0) {
+    } else if (defined === "else") {
+        if (currentState.directive === DirectiveType.Else) {
+            reportProblem(context, "#else after an #else");
+        }
+
         context.states.pop();
 
-        // Reverse the previous state
-        switch(theState) {
-        case DefinedState.Defined:
-            context.states.push({
-                name: escapeName("!" + currentState.name),
-                state: DefinedState.NotDefined,
-                prefix,
-                directive: DirectiveType.Else
-            });
-            break;
-        case DefinedState.NotDefined:
-            context.states.push({
-                name: escapeName("!" + currentState.name),
-                state: DefinedState.Defined,
-                prefix,
-                directive: DirectiveType.Else
-            });
-            break;
-        default:
-            context.states.push({
-                name: currentState.name,
-                state: DefinedState.NotSet,
-                prefix,
-                directive: DirectiveType.Else
-            });
-            break;
+        // Included only when no earlier branch of this chain was included
+        let included = !isTaken(currentState);
+        pushState(context, included, "!" + currentState.name, prefix, DirectiveType.Else, true);
+    } else if(isKeyword(defined, "ifdef")) {
+        let name = getDefineName(context, "ifdef", defined.substring(5));
+        let included = objHasOwn(context.defs, name);
+        pushState(context, included, included ? name : "!" + name, prefix, DirectiveType.IfDef, included);
+    } else if(isKeyword(defined, "ifndef")) {
+        let name = getDefineName(context, "ifndef", defined.substring(6));
+        let included = !objHasOwn(context.defs, name);
+        pushState(context, included, included ? name : "!" + name, prefix, DirectiveType.IfNDef, included);
+    } else if(isKeyword(defined, "if", true)) {
+        let name = strTrim(defined.substring(2));
+        let included = !!evaluateIf(context, name, "#if");
+        pushState(context, included, included ? name : "!{" + name + "}", prefix, DirectiveType.If, included);
+    } else if (isElif) {
+        if (currentState.directive === DirectiveType.Else) {
+            reportProblem(context, "#elif after an #else");
         }
-    } else if(defined.startsWith("ifdef ") || defined.startsWith("ifdef(")) {
-        let name = defined.substring(5).trim();
-        if (objHasOwn(context.defs, name)) {
-            context.states.push({
-                name: escapeName(name),
-                state: DefinedState.Defined,
-                prefix,
-                directive: DirectiveType.IfDef
-            });
-        } else {
-            context.states.push({
-                name: escapeName("!" + name),
-                state: DefinedState.NotDefined,
-                prefix,
-                directive: DirectiveType.IfDef
-            });
-        }
-    } else if(defined.startsWith("ifndef ") || defined.startsWith("ifndef(")) {
-        let name = defined.substring(6).trim();
-        if (objHasOwn(context, name)) {
-            context.states.push({
-                name: escapeName("!" + name),
-                state: DefinedState.NotDefined,
-                prefix,
-                directive: DirectiveType.IfNDef
-            });
-        } else {
-            context.states.push({
-                name: escapeName(name),
-                state: DefinedState.Defined,
-                prefix,
-                directive: DirectiveType.IfNDef
-            });
-        }
-    } else if(defined.startsWith("if ") || defined.startsWith("if(")) {
-        let name = defined.substring(2).trim();
-        if (evaluateIf(context, name)) {
-            context.states.push({
-                name: escapeName(name),
-                state: DefinedState.Defined,
-                prefix,
-                directive: DirectiveType.If
-            });
-        } else {
-            context.states.push({
-                name: escapeName("!{" + name + "}"),
-                state: DefinedState.NotDefined,
-                prefix,
-                directive: DirectiveType.If
-            });
-        }
-    } else if ((defined.startsWith("elif ") || defined.startsWith("elif(")) && context.states.length > 0) {
+
         context.states.pop();
-        let name = defined.substring(4).trim();
-        if (evaluateIf(context, name)) {
-            context.states.push({
-                name: escapeName(name),
-                state: DefinedState.Defined,
-                prefix,
-                directive: DirectiveType.Elif
-            });
-        } else {
-            context.states.push({
-                name: escapeName("!{" + name + "}"),
-                state: DefinedState.NotDefined,
-                prefix,
-                directive: DirectiveType.Elif
-            });
-        }
-    } else if (defined.startsWith("define ")) {
-        if (theState !== DefinedState.NotDefined) {
-            let parts = defined.substring(7).split(" ");
-            let name = parts[0].trim();
-            let value: any = true;
-            if (parts.length > 1) {
-                value = parts.slice(1).join(" ").trim();
-            }
+
+        // Only evaluated when no earlier branch of this chain was included (but always checked)
+        let name = strTrim(defined.substring(4));
+        let taken = isTaken(currentState);
+        let included = !!evaluateIf(context, name, "#elif", taken);
+        pushState(context, included, included ? name : "!{" + name + "}", prefix, DirectiveType.Elif, taken || included);
+    } else if (isKeyword(defined, "define")) {
+        // The name (which ends at whitespace, such as a space or a tab, or at a // comment, and may be in
+        // parentheses, as for #ifdef), then (after the whitespace) the value, up to a // comment that
+        // follows whitespace (so the // of a value such as http://host is part of the value)
+        let rest = strTrim(defined.substring(6).replace(/(^|\s)\/\/.*$/, ""));
+        let end = rest.search(/\s|\/\//);
+        let name = removeParentheses(end < 0 ? rest : rest.substring(0, end));
+        if (!name || /[()]/.test(name)) {
+            // Such as a bare `#define`, `#define // comment` or `#define NAME(arg)` (also checked inside an
+            // excluded block)
+            reportProblem(context, `Invalid name [${strTrim(defined.substring(6))}] for #define`);
+        } else if (isActive(context)) {
+            let value: any = end < 0 || rest.substring(end, end + 2) === "//" ? true : strTrim(rest.substring(end));
 
             context.defs[name] = value;
             //console.log(` - Defining ${name} = ${value}`);
         }
-    } else if (defined.startsWith("undef ")) {
-        if (theState !== DefinedState.NotDefined) {
-            let name = defined.substring(6).trim();
+    } else if (isKeyword(defined, "undef")) {
+        // The name is checked (and reported) also inside an excluded block, as for #ifdef
+        let name = getDefineName(context, "undef", defined.substring(5));
+        if (isActive(context)) {
             delete context.defs[name];
             //console.log(` - Undefining ${name}`);
         }
     } else {
-        console.error(`Unknown/Unsupported directive [${defined}]`);
+        reportProblem(context, `Unknown/Unsupported directive [${defined}]`);
     }
 
     return context.states.length ? context.states[context.states.length - 1] : { name: "", state: DefinedState.NotSet, prefix, directive: DirectiveType.NotSet };

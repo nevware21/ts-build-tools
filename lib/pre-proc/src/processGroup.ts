@@ -8,46 +8,60 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { globbySync } from "globby";
-import { arrForEach } from "@nevware21/ts-utils";
-import { undefSrc } from "./undef";
-import { LineEnding, getLines } from "./getLines";
-import { convertFile } from "./convertFile";
+import { globbySync, isDynamicPattern } from "globby";
+import { processFile } from "./processFile";
 import { IPreProcArgs } from "./interfaces/IPreArgs";
 
+function isDirectory(thePath: string): boolean {
+    try {
+        return fs.statSync(thePath).isDirectory();
+    } catch (e) {
+        return false;
+    }
+}
+
+/**
+ * Processes the `.ts` files of a group folder and its sub-folders (except the files and folders
+ * whose name starts with a ".").
+ * @param theArgs - The arguments of the CLI
+ * @param sourceRoot - The group folder, appended to the repo root (`theArgs.repoRoot`)
+ */
 export function processGroup(theArgs: IPreProcArgs, sourceRoot: string) {
-    const files = globbySync(path.join(sourceRoot, "./**/*.ts").replace(/\\/g, "/"));
+    let files: string[];
+    if (isDirectory(sourceRoot)) {
+        // A folder that exists is passed as the cwd (rather than as part of the pattern), so the
+        // characters of its path that have a meaning in a glob pattern (such as the "(" and ")" of
+        // "Program Files (x86)") are not matched as a pattern
+        files = globbySync("**/*.ts", { cwd: sourceRoot, absolute: true });
+    } else if (fs.existsSync(sourceRoot)) {
+        throw new Error("!!! The group folder [" + sourceRoot + "] is not a folder");
+    } else {
+        // Otherwise, as in earlier versions, the group folder may be a glob pattern (such as
+        // "./lib/*" or "../tools/*"). It is matched from the repo root (passed as the cwd), so the
+        // characters of the path of the repo root are not matched as a pattern either
+        let repoRoot = path.resolve(theArgs.repoRoot);
+        let pattern = path.relative(repoRoot, sourceRoot).replace(/\\/g, "/");
+
+        // A group folder with a drive letter (such as "C:/lib" or "C:lib") is appended to the repo
+        // root, so it is not found, as in earlier versions: path.relative returns it with the drive
+        // letter, which would match the folder on that drive. The pattern is only empty for the repo
+        // root itself, when it does not exist ("/**/*.ts" would match the whole drive)
+        let isPattern = !!pattern && !path.parse(pattern).root;
+
+        // A leading "!" is part of the folder name, as in earlier versions (where the pattern started
+        // with the repo root), so it is escaped: it would otherwise make a negative pattern, which
+        // matches all the other files (and "./!" also matches the files and folders starting with ".")
+        let hasBang = pattern.charAt(0) === "!";
+        files = isPattern ? globbySync((hasBang ? "\\" : "") + pattern + "/**/*.ts", { cwd: repoRoot, absolute: true }) : [];
+        if (!files.length) {
+            console.error("!!! Unable to locate the group folder [" + sourceRoot + "]" +
+                (isPattern && isDynamicPattern(hasBang ? pattern.substring(1) : pattern) ?
+                    " (as a glob pattern, it matches no folders with .ts files)" : ""));
+        }
+    }
+
     files.map((inputFile) => {
         console.debug("   - " + inputFile);
-        let orgSrc = fs.readFileSync(inputFile, { encoding: "utf8" });
-
-        let newSrc = undefSrc(orgSrc);
-        if (!theArgs.restoreOnly) {
-            let lines = getLines(newSrc);
-            if (convertFile(theArgs.globalContext, lines)) {
-                newSrc = "";
-                arrForEach(lines, (theLine) => {
-                    newSrc = newSrc + theLine.value;
-                    switch (theLine.ending) {
-                    case LineEnding.Unix:
-                        newSrc += "\n";
-                        break;
-                    case LineEnding.Mac:
-                        newSrc += "\r";
-                        break;
-                    case LineEnding.Win:
-                        newSrc += "\r\n";
-                        break;
-                    }
-                });
-            }
-        }
-
-        if (newSrc != orgSrc) {
-            // File Changed
-            console.debug("     - Updating: " + inputFile);
-
-            fs.writeFileSync(inputFile, newSrc, { encoding: "utf8" });
-        }
+        processFile(theArgs.globalContext, theArgs.restoreOnly, inputFile);
     });
 }

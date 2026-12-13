@@ -5,9 +5,11 @@ import { showHelp } from "../showHelp";
 import { parseArgs } from "../parseArgs";
 import { getGroupDefinitions } from "../groupDefinitions";
 import { IPreProcArgs } from "../interfaces/IPreArgs";
-import { readEnvs } from "../readEnvs";
 
-(function() {
+// The preProcess of the package loads this bundle (which includes the group processing) to call it
+export { preProcess } from "../preProcess";
+
+function runCli() {
     try {
         console.log("cwd: " + process.cwd());
 
@@ -18,9 +20,9 @@ import { readEnvs } from "../readEnvs";
             theArgs = parseArgs(process.cwd(), arrSlice(process.argv, 2));
         }
     
-        if (theArgs) {
-            // Add all of the environment variables to the global context
-            readEnvs(theArgs);
+        if (theArgs && theArgs.help) {
+            showHelp(process.argv[1]);
+        } else if (theArgs) {
             let groupDef = getGroupDefinitions(theArgs);
     
             console.log(`Process [${theArgs.sourceGroup}] packages => ${groupDef.length}`);
@@ -38,4 +40,9 @@ import { readEnvs } from "../readEnvs";
         console.error(err.message || err);
         process.exit(2);
     }
-})();
+}
+
+// Only run the command when this is run as the ts-preproc command (rather than loaded)
+if (require.main === module) {
+    runCli();
+}

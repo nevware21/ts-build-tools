@@ -82,6 +82,9 @@ Update **all** of the following files in a single commit:
    - Move the content of the `# Unreleased` section into a new dated version section (see format below).
    - Replace the `# Unreleased` section with an empty section ready for the next round of changes.
 
+8. **`common/config/rush/npm-shrinkwrap.json`**
+   - After making the changes above, run `node common/scripts/install-run-rush.js update` so the shrinkwrap records the new internal package versions, and include the updated file in the release commit.
+
 ### CHANGELIST.md Format
 
 Each released version entry follows this pattern:
@@ -111,6 +114,8 @@ Each released version entry follows this pattern:
 ### Cross-Package Dependency Pinning
 
 Internal packages (`@nevware21/coverage-tools`, `@nevware21/ts-preproc`, `@nevware21/publish-npm`) that depend on sibling packages pin the sibling to an **exact version** in `devDependencies`. These pins must be updated to the new version on every release.
+
+Rush only links a sibling from the workspace when the pinned version matches that sibling's current version, so do not bump a pin ahead of the release commit; always change the pins in the same commit as the version bump.
 
 ## Coding Conventions
 
