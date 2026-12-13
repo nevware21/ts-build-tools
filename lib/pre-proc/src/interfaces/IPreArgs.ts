@@ -16,5 +16,11 @@ export interface IPreProcArgs {
     definitionGroups: string[];
     cfgRepoRoot: string;
     restoreOnly: boolean;
+
+    /**
+     * Only write the help (`-h` or `--help`), the other arguments may then not be set
+     */
+    help?: boolean;
+
     globalContext: IStateContext;
 }

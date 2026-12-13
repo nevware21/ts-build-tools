@@ -5,8 +5,10 @@
 
 # ... but these files
 !package.json
-!tsconfig.json
 !/README.md
 !/LICENSE
 !dist/**
 !types/**
+
+# ... except the source maps of the bins (from an earlier build), which are not published
+dist/bin/*.map

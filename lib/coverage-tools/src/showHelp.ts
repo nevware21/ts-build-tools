@@ -7,7 +7,7 @@
  */
 
 export function showHelp(scriptName: string) {
-    let scriptParts: string[]; //d
+    let scriptParts: string[];
     if (scriptName.indexOf("\\") !== -1) {
         scriptParts = scriptName.split("\\");
         scriptName = scriptParts[scriptParts.length - 1];
