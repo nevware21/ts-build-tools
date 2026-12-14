@@ -12,15 +12,29 @@ import { INpmPublishArgs } from "../../src/interfaces/INpmPublishArgs";
 
 
 describe("parseArgs", () => {
+    const npmNames = [ "npm_config_stage", "npm_config_test" ];
     let originalArgv: string[];
+    let originalEnv: { [name: string]: string | undefined };
 
     beforeEach(() => {
         originalArgv = process.argv;
         process.argv = ["node", "script"];
+        originalEnv = {};
+        npmNames.forEach((name) => {
+            originalEnv[name] = process.env[name];
+            delete process.env[name];
+        });
     });
 
     afterEach(() => {
         process.argv = originalArgv;
+        npmNames.forEach((name) => {
+            if (originalEnv[name] === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = originalEnv[name];
+            }
+        });
     });
 
     it("test invalid number of arguments", () => {
@@ -70,6 +84,65 @@ describe("parseArgs", () => {
             publishGroup: null,
             dryRun: ""
         } as INpmPublishArgs);
+    });
+
+    it("should return null if the file of '-C' is missing", () => {
+        [ undefined, "", "-stage" ].forEach((file) => {
+            [ "-C", "-c" ].forEach((name) => {
+                process.argv = ["node", "script", "group", name].concat(file === undefined ? [] : [ file ]);
+                expect(parseArgs(), name + " " + file).to.be.null();
+            });
+        });
+    });
+
+    it("should return null if npm didn't pass a switch on", () => {
+        [ "stage", "test" ].forEach((name) => {
+            process.env["npm_config_" + name] = "true";
+            expect(parseArgs(), name).to.be.null();
+
+            // Not when the script also has it
+            process.argv = ["node", "script", "-" + name];
+            expect(parseArgs(), name).to.not.be.null();
+
+            // A setting, such as for "npm run deploy --stage=prod", or stage=prod in the .npmrc
+            process.argv = ["node", "script"];
+            [ "false", "prod", "" ].forEach((value) => {
+                process.env["npm_config_" + name] = value;
+                expect(parseArgs(), name + "=" + value).to.not.be.null();
+            });
+            delete process.env["npm_config_" + name];
+        });
+    });
+
+    it("should set stage if '-stage' argument is provided", () => {
+        process.argv.push("-stage", "my-publish-group");
+        const result = parseArgs();
+        expect(result).deep.equals({
+            publishGroupDef: null,
+            repoRoot: "",
+            publishGroup: "my-publish-group",
+            dryRun: "",
+            stage: true
+        } as INpmPublishArgs);
+    });
+
+    it("should set tag if '-tag' argument is provided", () => {
+        process.argv.push("-tag", "next-1.x", "my-publish-group");
+        const result = parseArgs();
+        expect(result).deep.equals({
+            publishGroupDef: null,
+            repoRoot: "",
+            publishGroup: "my-publish-group",
+            dryRun: "",
+            tag: "next-1.x"
+        } as INpmPublishArgs);
+    });
+
+    it("should return null if the tag is missing or invalid", () => {
+        [ undefined, "", "-test", "a b", "next;ls", "$(ls)", "\"" ].forEach((tag) => {
+            process.argv = ["node", "script", "-tag"].concat(tag === undefined ? [] : [ tag ]);
+            expect(parseArgs(), String(tag)).to.be.null();
+        });
     });
 
     it("should return null if an unknown switch is provided", () => {

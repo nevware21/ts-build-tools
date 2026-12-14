@@ -59,7 +59,7 @@ describe("getGroupProjects", () => {
         ]);
     });
 
-    it("should find the return no groups when invalid group name given", () => {
+    it("should fail when the group doesn't exist", () => {
         let publishArgs: INpmPublishArgs = {
             publishGroupDef: null,
             repoRoot: null as any,
@@ -67,11 +67,8 @@ describe("getGroupProjects", () => {
             dryRun: ""
         };
 
-        const result = getGroupProjects(publishArgs);
-
-        expect(result).to.not.be.null();
-        expect(result.length).equals(0);
-        expect(result).deep.equals([]);
+        // The groups of the publish-groups.json of the repo
+        expect(() => getGroupProjects(publishArgs)).to.throw(/^!!! Unknown publish group \[missing\], the groups are \[all, .*npmPublish.*\]$/);
     });
 
     it("should fail when the config file is not found", () => {
@@ -104,5 +101,67 @@ describe("getGroupProjects", () => {
         ]);
 
         expect(publishArgs.repoRoot).equals("../..");
+    });
+
+    describe("a group with settings", () => {
+        function getGroup(publishGroup: string, values: Partial<INpmPublishArgs> = {}) {
+            const publishArgs: INpmPublishArgs = Object.assign({
+                publishGroupDef: "./test/publish-groups-test.json",
+                repoRoot: null as any,
+                publishGroup: publishGroup,
+                dryRun: ""
+            } as INpmPublishArgs, values);
+
+            return { packages: getGroupProjects(publishArgs), stage: publishArgs.stage, tag: publishArgs.tag };
+        }
+
+        it("should return the packages and use the stage and tag of the group", () => {
+            expect(getGroup("staged")).deep.equals({
+                packages: [ "./lib/pre-proc", "./lib/publish-npm" ],
+                stage: true,
+                tag: "next"
+            });
+        });
+
+        it("should not stage the packages or set a tag when the group doesn't", () => {
+            [ "npmPublish", "packagesOnly", "notStaged" ].forEach((name) => {
+                const result = getGroup(name);
+                expect(result.packages.length, name).equals(1);
+                expect(!!result.stage, name).equals(false);
+                expect(result.tag, name).to.be.undefined();
+            });
+        });
+
+        it("should use the command line rather than the settings of the group", () => {
+            expect(getGroup("staged", { tag: "beta" }).tag).equals("beta");
+            expect(getGroup("notStaged", { stage: true }).stage).equals(true);
+            expect(getGroup("npmPublish", { stage: true, tag: "beta" })).deep.equals({ packages: [ "./lib/publish-npm" ], stage: true, tag: "beta" });
+        });
+
+        it("should fail for an invalid group", () => {
+            const invalid: { [name: string]: string } = {
+                noPackages: "packages must be an array of folders",
+                packageName: "packages must be an array of folders",
+                textGroup: "packages must be an array of folders",
+                nullGroup: "packages must be an array of folders",
+                misspelled: "unknown setting [Stage]",
+                textStage: "stage must be true or false",
+                nullStage: "stage must be true or false",
+                invalidTag: "invalid tag [a b]",
+                emptyTag: "invalid tag []",
+                numberTag: "invalid tag [1]"
+            };
+            Object.keys(invalid).forEach((name) => {
+                let message = "";
+                try {
+                    // Also when the command line has the setting
+                    getGroup(name, { stage: true, tag: "next" });
+                } catch (err) {
+                    message = err.message;
+                }
+
+                expect(message).equals("!!! Invalid publish group [" + name + "] - " + invalid[name]);
+            });
+        });
     });
 });
