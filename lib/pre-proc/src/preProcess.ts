@@ -7,6 +7,7 @@
  */
 
 import * as path from "path";
+import { arrForEach, strReplace } from "@nevware21/ts-utils";
 import { processGroup } from "./processGroup";
 import { showHelp } from "./showHelp";
 import { parseArgs } from "./parseArgs";
@@ -37,8 +38,8 @@ export function preProcess(cwd: string, cmdArgs: string[]) {
 
         console.log(`Process [${theArgs.sourceGroup}] packages => ${groupDef.length}`);
         console.log(` - Defined: ${JSON.stringify(theArgs.globalContext.defs, null, 4)}`);
-        groupDef.forEach((groupRoot) => {
-            let theRoot = path.join(theArgs.repoRoot, groupRoot).replace(/\\/g, "/")
+        arrForEach(groupDef, (groupRoot) => {
+            let theRoot = strReplace(path.join(theArgs.repoRoot, groupRoot), /\\/g, "/");
             console.log(` - ${theRoot}`);
             processGroup(theArgs, theRoot);
         });

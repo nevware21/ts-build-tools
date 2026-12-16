@@ -6,7 +6,7 @@
  * Licensed under the MIT license.
  */
 
-import { objHasOwn, strStartsWith, strTrim } from "@nevware21/ts-utils";
+import { isStrictUndefined, objHasOwn, strReplace, strStartsWith, strSubstring, strTrim } from "@nevware21/ts-utils";
 import { DefinedState, DirectiveType } from "./constants";
 import { IState } from "./interfaces/IState";
 import { IStateContext } from "./interfaces/IStateContext";
@@ -29,7 +29,7 @@ export interface IFileStateContext extends IStateContext {
 }
 
 const escapeName = (name: string) => {
-    return (name ||"").replace(/\(/g, "[").replace(/\)/g, "]");
+    return strReplace(strReplace(name || "", /\(/g, "["), /\)/g, "]");
 }
 
 /**
@@ -76,7 +76,7 @@ const removeParentheses = (name: string) => {
         }
     }
 
-    return start > 0 ? name.substring(start, end + 1) : name;
+    return start > 0 ? strSubstring(name, start, end + 1) : name;
 }
 
 /**
@@ -86,7 +86,7 @@ const removeParentheses = (name: string) => {
  * reported.
  */
 const getDefineName = (context: IFileStateContext, directive: string, value: string) => {
-    let name = removeParentheses(strTrim(value.replace(/\/\/.*$/, "")));
+    let name = removeParentheses(strTrim(strReplace(value, /\/\/.*$/, "")));
 
     if (!name || /[\s()]/.test(name)) {
         reportProblem(context, `Invalid name [${strTrim(value)}] for #${directive}`);
@@ -100,7 +100,7 @@ const getDefineName = (context: IFileStateContext, directive: string, value: str
  * been included.
  */
 const isTaken = (state: IState) => {
-    return state.taken !== undefined ? state.taken : state.state === DefinedState.Defined;
+    return !isStrictUndefined(state.taken) ? state.taken : state.state === DefinedState.Defined;
 }
 
 /**
@@ -138,7 +138,7 @@ const isKeyword = (defined: string, keyword: string, expression?: boolean) => {
     if (strStartsWith(defined, keyword)) {
         let next = defined.charAt(keyword.length);
 
-        return !next || next === "(" || !next.trim() || defined.substring(keyword.length, keyword.length + 2) === "//" ||
+        return !next || next === "(" || !strTrim(next) || strSubstring(defined, keyword.length, keyword.length + 2) === "//" ||
             (!!expression && !/[\w$\u0080-\uffff]/.test(next));
     }
 
@@ -150,7 +150,7 @@ const isKeyword = (defined: string, keyword: string, expression?: boolean) => {
  * `#endif // DEBUG`), so it is the keyword alone; other directives are returned unchanged.
  */
 const removeEndComment = (defined: string) => {
-    return defined.replace(/^(else|endif)\s*\/\/.*$/, "$1");
+    return strReplace(defined, /^(else|endif)\s*\/\/.*$/, "$1");
 }
 
 export const processDirective = (context: IFileStateContext, prefix: string, defined: string): IState => {
@@ -168,7 +168,7 @@ export const processDirective = (context: IFileStateContext, prefix: string, def
         reportProblem(context, `#${isElif ? "elif" : defined} without a matching #if, #ifdef or #ifndef`);
         if (isElif) {
             // Its expression is still checked, as for an #elif that is not evaluated
-            evaluateIf(context, strTrim(defined.substring(4)), "#elif", true);
+            evaluateIf(context, strTrim(strSubstring(defined, 4)), "#elif", true);
         }
     } else if (defined === "endif") {
         context.states.pop();
@@ -183,15 +183,15 @@ export const processDirective = (context: IFileStateContext, prefix: string, def
         let included = !isTaken(currentState);
         pushState(context, included, "!" + currentState.name, prefix, DirectiveType.Else, true);
     } else if(isKeyword(defined, "ifdef")) {
-        let name = getDefineName(context, "ifdef", defined.substring(5));
+        let name = getDefineName(context, "ifdef", strSubstring(defined, 5));
         let included = objHasOwn(context.defs, name);
         pushState(context, included, included ? name : "!" + name, prefix, DirectiveType.IfDef, included);
     } else if(isKeyword(defined, "ifndef")) {
-        let name = getDefineName(context, "ifndef", defined.substring(6));
+        let name = getDefineName(context, "ifndef", strSubstring(defined, 6));
         let included = !objHasOwn(context.defs, name);
         pushState(context, included, included ? name : "!" + name, prefix, DirectiveType.IfNDef, included);
     } else if(isKeyword(defined, "if", true)) {
-        let name = strTrim(defined.substring(2));
+        let name = strTrim(strSubstring(defined, 2));
         let included = !!evaluateIf(context, name, "#if");
         pushState(context, included, included ? name : "!{" + name + "}", prefix, DirectiveType.If, included);
     } else if (isElif) {
@@ -202,7 +202,7 @@ export const processDirective = (context: IFileStateContext, prefix: string, def
         context.states.pop();
 
         // Only evaluated when no earlier branch of this chain was included (but always checked)
-        let name = strTrim(defined.substring(4));
+        let name = strTrim(strSubstring(defined, 4));
         let taken = isTaken(currentState);
         let included = !!evaluateIf(context, name, "#elif", taken);
         pushState(context, included, included ? name : "!{" + name + "}", prefix, DirectiveType.Elif, taken || included);
@@ -210,22 +210,22 @@ export const processDirective = (context: IFileStateContext, prefix: string, def
         // The name (which ends at whitespace, such as a space or a tab, or at a // comment, and may be in
         // parentheses, as for #ifdef), then (after the whitespace) the value, up to a // comment that
         // follows whitespace (so the // of a value such as http://host is part of the value)
-        let rest = strTrim(defined.substring(6).replace(/(^|\s)\/\/.*$/, ""));
+        let rest = strTrim(strReplace(strSubstring(defined, 6), /(^|\s)\/\/.*$/, ""));
         let end = rest.search(/\s|\/\//);
-        let name = removeParentheses(end < 0 ? rest : rest.substring(0, end));
+        let name = removeParentheses(end < 0 ? rest : strSubstring(rest, 0, end));
         if (!name || /[()]/.test(name)) {
             // Such as a bare `#define`, `#define // comment` or `#define NAME(arg)` (also checked inside an
             // excluded block)
-            reportProblem(context, `Invalid name [${strTrim(defined.substring(6))}] for #define`);
+            reportProblem(context, `Invalid name [${strTrim(strSubstring(defined, 6))}] for #define`);
         } else if (isActive(context)) {
-            let value: any = end < 0 || rest.substring(end, end + 2) === "//" ? true : strTrim(rest.substring(end));
+            let value: any = end < 0 || strSubstring(rest, end, end + 2) === "//" ? true : strTrim(strSubstring(rest, end));
 
             context.defs[name] = value;
             //console.log(` - Defining ${name} = ${value}`);
         }
     } else if (isKeyword(defined, "undef")) {
         // The name is checked (and reported) also inside an excluded block, as for #ifdef
-        let name = getDefineName(context, "undef", defined.substring(5));
+        let name = getDefineName(context, "undef", strSubstring(defined, 5));
         if (isActive(context)) {
             delete context.defs[name];
             //console.log(` - Undefining ${name}`);

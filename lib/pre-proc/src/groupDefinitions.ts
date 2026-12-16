@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import { arrForEach, isArray, objHasOwn, strSplit } from "@nevware21/ts-utils";
+import { arrForEach, arrSome, isArray, isObject, isString, objHasOwn, strReplace, strSplit, throwError } from "@nevware21/ts-utils";
 import { IPreProcArgs } from "./interfaces/IPreArgs";
 import { findRepoRoot, parseConfigText } from "./utils";
 import { IPreProcDefaults, IPreProcFile } from "./interfaces/IPreProc";
@@ -14,7 +14,7 @@ export function getGroupDefinitions(preProcArgs: IPreProcArgs): string[] {
         // Relative to the working directory (the current folder for the CLI)
         cfgPath = path.resolve(preProcArgs.cwd, preProcArgs.preProcDef);
         if (!fs.existsSync(cfgPath)) {
-            throw new Error("!!! Unable to locate group definitions [" + cfgPath + "]");
+            throwError("!!! Unable to locate group definitions [" + cfgPath + "]");
         } else {
             console.log("Using: " + cfgPath);
         }
@@ -22,11 +22,11 @@ export function getGroupDefinitions(preProcArgs: IPreProcArgs): string[] {
         try {
             groupJson = parseConfigText(fs.readFileSync(cfgPath, "utf-8"));
         } catch (e) {
-            throw new Error("!!! Invalid group definitions [" + cfgPath + "] - " + (e.message || e));
+            throwError("!!! Invalid group definitions [" + cfgPath + "] - " + (e.message || e));
         }
 
-        if (!groupJson || typeof groupJson !== "object" || isArray(groupJson)) {
-            throw new Error("!!! Invalid group definitions [" + cfgPath + "] - it is not an object");
+        if (!isObject(groupJson) || isArray(groupJson)) {
+            throwError("!!! Invalid group definitions [" + cfgPath + "] - it is not an object");
         }
 
         // The -R folder, otherwise the root of the git repo that contains the working directory (only
@@ -34,14 +34,14 @@ export function getGroupDefinitions(preProcArgs: IPreProcArgs): string[] {
         // otherwise the repoRoot of the config file; relative to the working directory (the current
         // folder for the CLI), unless it is absolute
         let repoRoot = preProcArgs.cfgRepoRoot || findRepoRoot(path.resolve(preProcArgs.cwd), !!groupJson.repoRoot) || groupJson.repoRoot || "";
-        if (typeof repoRoot !== "string") {
-            throw new Error("!!! Invalid group definitions [" + cfgPath + "] - the repoRoot is not a string");
+        if (!isString(repoRoot)) {
+            throwError("!!! Invalid group definitions [" + cfgPath + "] - the repoRoot is not a string");
         }
 
-        preProcArgs.repoRoot = path.resolve(preProcArgs.cwd, repoRoot).replace(/\\/g, "/");
+        preProcArgs.repoRoot = strReplace(path.resolve(preProcArgs.cwd, repoRoot), /\\/g, "/");
         console.log("Repo: " + preProcArgs.repoRoot);
         if (fs.existsSync(preProcArgs.repoRoot) && !fs.statSync(preProcArgs.repoRoot).isDirectory()) {
-            throw new Error("!!! The repo root [" + preProcArgs.repoRoot + "] is not a folder");
+            throwError("!!! The repo root [" + preProcArgs.repoRoot + "] is not a folder");
         }
 
         let defaults = groupJson.default || {} as IPreProcDefaults;
@@ -80,8 +80,8 @@ export function getGroupDefinitions(preProcArgs: IPreProcArgs): string[] {
 
     // As in earlier versions, a source group without a value (such as null) has no folders
     let folders = groups[sourceGroup] || [];
-    if (!isArray(folders) || folders.some((folder) => typeof folder !== "string")) {
-        throw new Error("!!! The source group [" + sourceGroup + "] must be an array of folder names" + inConfig);
+    if (!isArray(folders) || arrSome(folders, (folder) => !isString(folder))) {
+        throwError("!!! The source group [" + sourceGroup + "] must be an array of folder names" + inConfig);
     }
 
     return folders;

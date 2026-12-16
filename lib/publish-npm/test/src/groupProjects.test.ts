@@ -147,6 +147,7 @@ describe("getGroupProjects", () => {
                 misspelled: "unknown setting [Stage]",
                 textStage: "stage must be true or false",
                 nullStage: "stage must be true or false",
+                undefinedStage: "stage must be true or false",
                 invalidTag: "invalid tag [a b]",
                 emptyTag: "invalid tag []",
                 numberTag: "invalid tag [1]"
