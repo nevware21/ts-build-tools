@@ -17,6 +17,32 @@
         ],
         "npmPublish": [
             "./lib/publish-npm"
-        ]
+        ],
+        // Groups with settings
+        "packagesOnly": {
+            "packages": [ "./lib/pre-proc" ]
+        },
+        "staged": {
+            "stage": true,
+            "tag": "next",
+            "packages": [
+                "./lib/pre-proc",
+                "./lib/publish-npm",
+            ]
+        },
+        "notStaged": {
+            "stage": false,
+            "packages": [ "./lib/pre-proc" ]
+        },
+        "noPackages": { "stage": true },
+        "packageName": { "packages": "./lib/pre-proc" },
+        "textGroup": "./lib/pre-proc",
+        "nullGroup": null,
+        "misspelled": { "Stage": true, "packages": [ "./lib/pre-proc" ] },
+        "textStage": { "stage": "true", "packages": [ "./lib/pre-proc" ] },
+        "nullStage": { "stage": null, "packages": [ "./lib/pre-proc" ] },
+        "invalidTag": { "tag": "a b", "packages": [ "./lib/pre-proc" ] },
+        "emptyTag": { "tag": "", "packages": [ "./lib/pre-proc" ] },
+        "numberTag": { "tag": 1, "packages": [ "./lib/pre-proc" ] }
     }
 }
