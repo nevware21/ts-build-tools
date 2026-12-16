@@ -6,7 +6,7 @@
  * Licensed under the MIT license.
  */
 
-import { objDefineProps } from "@nevware21/ts-utils";
+import { objDefineProps, throwError } from "@nevware21/ts-utils";
 import { IParseState } from "./interfaces/IParseState";
 import { IParseArgsOptions } from "./interfaces/IParseArgsOptions";
 
@@ -44,7 +44,7 @@ export function createParseState<V>(argv: string[], opts: IParseArgsOptions): IP
     
         if (opts.failOnError) {
             stopProcessing = true;
-            throw new Error(message);
+            throwError(message);
         }
     
         return false;

@@ -41,6 +41,7 @@
         "misspelled": { "Stage": true, "packages": [ "./lib/pre-proc" ] },
         "textStage": { "stage": "true", "packages": [ "./lib/pre-proc" ] },
         "nullStage": { "stage": null, "packages": [ "./lib/pre-proc" ] },
+        "undefinedStage": { "stage": "undefined", "packages": [ "./lib/pre-proc" ] },
         "invalidTag": { "tag": "a b", "packages": [ "./lib/pre-proc" ] },
         "emptyTag": { "tag": "", "packages": [ "./lib/pre-proc" ] },
         "numberTag": { "tag": 1, "packages": [ "./lib/pre-proc" ] }

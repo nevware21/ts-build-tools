@@ -6,7 +6,7 @@
  * Licensed under the MIT license.
  */
 
-import { arrForEach, objDeepCopy, objForEachKey, strStartsWith } from "@nevware21/ts-utils";
+import { arrForEach, asString, isStrictUndefined, objDeepCopy, objForEachKey, strReplace, strStartsWith, strSubstring } from "@nevware21/ts-utils";
 import { IStateContext } from "./interfaces/IStateContext";
 import { ILine } from "./getLines";
 import { IFileStateContext, processDirective } from "./processDirective";
@@ -42,7 +42,7 @@ const DIRECTIVE_NAMES: { [key: number]: string } = {
 };
 
 const createLineError = (e: any, line: number): IPreProcError => {
-    let err = new Error(e && e.message ? e.message : String(e)) as IPreProcError;
+    let err = new Error(e && e.message ? e.message : asString(e)) as IPreProcError;
     err.line = line;
 
     return err;
@@ -77,13 +77,13 @@ const applyUndefined = (theState: IState, theLine: string) => {
     let prefix = theState.prefix;
     if (strStartsWith(theLine, prefix)) {
         if(theState.name) {
-            return prefix + "//#:(" + theState.name + ") " + theLine.substring(prefix.length);
+            return prefix + "//#:(" + theState.name + ") " + strSubstring(theLine, prefix.length);
         }
 
-        return prefix + "//#: " + theLine.substring(prefix.length);
+        return prefix + "//#: " + strSubstring(theLine, prefix.length);
     }
 
-    return theLine.replace(/^(\s*)/, (all, g1) => {
+    return strReplace(theLine, /^(\s*)/, (all, g1) => {
         if (theState.name) {
             return g1 + "//#:(" + theState.name + ") ";
         }
@@ -154,7 +154,7 @@ export const convertFile = (baseContext: IStateContext, lines: ILine[], report?:
 
             // Remember where the current block (or branch) started, to report it when it is not closed
             let states = fileContext.states;
-            if (states.length && states[states.length - 1].line === undefined) {
+            if (states.length && isStrictUndefined(states[states.length - 1].line)) {
                 states[states.length - 1].line = lineNum;
             }
 

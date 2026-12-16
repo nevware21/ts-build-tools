@@ -6,6 +6,8 @@
  * Licensed under the MIT license.
  */
 
+import { throwError } from "@nevware21/ts-utils";
+
 /**
  * @internal
  * Loads the CLI bundle (`dist/bin/ts-preproc.js`, which includes the group processing and globby) and
@@ -14,7 +16,7 @@
  */
 export function loadCli(): (cwd: string, cmdArgs: string[]) => void {
     if (typeof require !== "function") {
-        throw new Error("!!! preProcess is only supported by the CommonJS builds of @nevware21/ts-preproc");
+        throwError("!!! preProcess is only supported by the CommonJS builds of @nevware21/ts-preproc");
     }
 
     // Relative to the dist/es5/main (or dist/es6/main) folder of the package

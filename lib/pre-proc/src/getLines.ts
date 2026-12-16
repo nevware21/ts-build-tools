@@ -6,6 +6,8 @@
  * Licensed under the MIT license.
  */
 
+import { strSubstring } from "@nevware21/ts-utils";
+
 /**
  * The line ending of a line returned by `getLines`.
  */
@@ -101,7 +103,7 @@ export const getLines = (theValue: string) => {
         let theLine: string;
         let len = idx - startIdx;
         if (len > 0) {
-            theLine = value.substring(startIdx, idx);
+            theLine = strSubstring(value, startIdx, idx);
         }
 
         if (theLine || ending !== LineEnding.None) {

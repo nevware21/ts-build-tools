@@ -6,7 +6,7 @@
  * Licensed under the MIT license.
  */
 
-import { arrForEach, isArray, objForEachKey, objHasOwn, strSplit, strTrim } from "@nevware21/ts-utils";
+import { arrForEach, arrIndexOf, isArray, objForEachKey, objHasOwn, strSplit, strTrim } from "@nevware21/ts-utils";
 import { IGroupDefines, IPreProcFile } from "./interfaces/IPreProc";
 
 /**
@@ -29,7 +29,7 @@ export function addDefinitionGroups(defs: IGroupDefines, config: IPreProcFile, g
         let name = strTrim(theName || "");
         if (name) {
             if (!objHasOwn(definitions, name)) {
-                if (missing.indexOf(name) === -1) {
+                if (arrIndexOf(missing, name) === -1) {
                     missing.push(name);
                 }
             } else {

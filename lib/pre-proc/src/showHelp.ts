@@ -6,13 +6,15 @@
  * Licensed under the MIT license.
  */
 
+import { strIndexOf, strSplit } from "@nevware21/ts-utils";
+
 export function showHelp(scriptName: string) {
     let scriptParts: string[];
-    if (scriptName.indexOf("\\") !== -1) {
-        scriptParts = scriptName.split("\\");
+    if (strIndexOf(scriptName, "\\") !== -1) {
+        scriptParts = strSplit(scriptName, "\\");
         scriptName = scriptParts[scriptParts.length - 1];
-    } else if (scriptName.indexOf("/") !== -1) {
-        scriptParts = scriptName.split("/");
+    } else if (strIndexOf(scriptName, "/") !== -1) {
+        scriptParts = strSplit(scriptName, "/");
         scriptName = scriptParts[scriptParts.length - 1];
     }
 

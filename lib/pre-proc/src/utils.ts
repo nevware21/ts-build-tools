@@ -8,7 +8,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { strEndsWith, strLeft, strRight } from "@nevware21/ts-utils";
+import { strEndsWith, strIndexOf, strLeft, strReplace, strRight, strSubstring, strTrim } from "@nevware21/ts-utils";
 
 /**
  * Parses the text of a configuration file (JSON), which may start with a byte order mark and contain
@@ -38,7 +38,7 @@ export function parseConfigText(text: string): any {
                 end += text.charAt(end) === "\\" ? 2 : 1;
             }
 
-            parts.push(text.substring(idx, end + 1));
+            parts.push(strSubstring(text, idx, end + 1));
             lastComma = -1;
             idx = end + 1;
         } else if (ch === "/" && (text.charAt(idx + 1) === "/" || text.charAt(idx + 1) === "*")) {
@@ -50,7 +50,7 @@ export function parseConfigText(text: string): any {
                     end++;
                 }
             } else {
-                end = text.indexOf("*/", idx + 2);
+                end = strIndexOf(text, "*/", idx + 2);
                 if (end < 0) {
                     throw new SyntaxError("Unterminated comment in JSON at position " + idx);
                 }
@@ -58,7 +58,7 @@ export function parseConfigText(text: string): any {
                 end += 2;
             }
 
-            parts.push(text.substring(idx, end).replace(/[^\r\n]/g, " "));
+            parts.push(strReplace(strSubstring(text, idx, end), /[^\r\n]/g, " "));
             idx = end;
         } else {
             if ((ch === "}" || ch === "]" || ch === ",") && lastComma >= 0) {
@@ -68,7 +68,7 @@ export function parseConfigText(text: string): any {
 
             if (ch === ",") {
                 lastComma = parts.length;
-            } else if (ch.trim()) {
+            } else if (strTrim(ch)) {
                 lastComma = -1;
             }
 
@@ -89,10 +89,10 @@ export function findPath(cb: (thePath: string) => string, thePath: string, cnt =
         thePath = "./";
     }
 
-    thePath = thePath.replace(/\\/g, "/").replace("/./", "/");
+    thePath = strReplace(strReplace(thePath, /\\/g, "/"), "/./", "/");
     let foundPath = cb(thePath);
     if (foundPath || foundPath === null) {
-        return foundPath ? foundPath.replace(/\\/g, "/") : foundPath;
+        return foundPath ? strReplace(foundPath, /\\/g, "/") : foundPath;
     }
 
     let current: string;
@@ -137,7 +137,7 @@ export function findRepoRoot(thePath: string, quiet?: boolean): string | null {
     let foundPath = findPath((thePath) => {
         if (fs.existsSync(thePath + ".git")) {
             // Looks like we are at the root of the repo, so stop
-            return thePath.replace(/\\/g, "/").replace("/./", "/");
+            return strReplace(strReplace(thePath, /\\/g, "/"), "/./", "/");
         }
 
         return;

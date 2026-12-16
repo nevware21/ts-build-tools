@@ -8,7 +8,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { isArray, isBoolean, isObject, isUndefined, objForEachKey, objKeys } from "@nevware21/ts-utils";
+import { arrIndexOf, isArray, isBoolean, isObject, isStrictUndefined, objForEachKey, objKeys, strReplace, throwError } from "@nevware21/ts-utils";
 import { INpmPublishArgs } from "./interfaces/INpmPublishArgs";
 import { IPublishGroup } from "./interfaces/IPublishGroup";
 import { isValidTag } from "./npmCommand";
@@ -25,22 +25,22 @@ function getGroupPackages(theArgs: INpmPublishArgs, group: IPublishGroup | strin
     const invalid = "!!! Invalid publish group [" + theArgs.publishGroup + "] - ";
     const { packages, stage, tag } = (group || {}) as IPublishGroup;
     if (!isArray(packages)) {
-        throw new Error(invalid + "packages must be an array of folders");
+        throwError(invalid + "packages must be an array of folders");
     }
 
     // A misspelled setting would otherwise publish the packages, rather than stage them
     objForEachKey(group, (name) => {
         if (name !== "packages" && name !== "stage" && name !== "tag") {
-            throw new Error(invalid + "unknown setting [" + name + "]");
+            throwError(invalid + "unknown setting [" + name + "]");
         }
     });
 
-    if (!isUndefined(stage) && !isBoolean(stage)) {
-        throw new Error(invalid + "stage must be true or false");
+    if (!isStrictUndefined(stage) && !isBoolean(stage)) {
+        throwError(invalid + "stage must be true or false");
     }
 
-    if (!isUndefined(tag) && !isValidTag(tag)) {
-        throw new Error(invalid + "invalid tag [" + tag + "]");
+    if (!isStrictUndefined(tag) && !isValidTag(tag)) {
+        throwError(invalid + "invalid tag [" + tag + "]");
     }
 
     if (stage && !theArgs.stage) {
@@ -64,7 +64,7 @@ export function getGroupProjects(theArgs: INpmPublishArgs): string[] {
     }
 
     if (!publishGroup || !fs.existsSync(publishGroup)) {
-        throw new Error("!!! Unable to locate publish group definitions [" + path.resolve(publishGroup || "publish-groups.json") + "]");
+        throwError("!!! Unable to locate publish group definitions [" + path.resolve(publishGroup || "publish-groups.json") + "]");
     }
 
     var groupText = removeComments(removeJsonTrailingComma(fs.readFileSync(publishGroup, "utf-8")));
@@ -75,7 +75,7 @@ export function getGroupProjects(theArgs: INpmPublishArgs): string[] {
     const checkSettings = (values: any, prefix: string, isGroup?: (value: any) => boolean) => {
         objForEachKey(values, (name, value) => {
             if (/^(stage|tag)$/i.test(name) && !(isGroup && isGroup(value))) {
-                throw new Error("!!! Invalid publish group definitions [" + publishGroup + "] - [" + prefix + name + "] must be inside a group");
+                throwError("!!! Invalid publish group definitions [" + publishGroup + "] - [" + prefix + name + "] must be inside a group");
             }
         });
     };
@@ -90,7 +90,7 @@ export function getGroupProjects(theArgs: INpmPublishArgs): string[] {
         repoRoot = findRepoRoot("./");
     }
 
-    theArgs.repoRoot = path.relative(process.cwd(), path.join(process.cwd(), (repoRoot || ""))).replace(/\\/g, "/");
+    theArgs.repoRoot = strReplace(path.relative(process.cwd(), path.join(process.cwd(), (repoRoot || ""))), /\\/g, "/");
     console.log("Repo: " + theArgs.repoRoot);
 
     if (!theArgs.publishGroup) {
@@ -99,8 +99,8 @@ export function getGroupProjects(theArgs: INpmPublishArgs): string[] {
 
     let groups = groupJson.groups || {};
     let groupNames = objKeys(groups);
-    if (groupNames.indexOf(theArgs.publishGroup) === -1) {
-        throw new Error("!!! Unknown publish group [" + theArgs.publishGroup + "], the groups are [" + groupNames.join(", ") + "]");
+    if (arrIndexOf(groupNames, theArgs.publishGroup) === -1) {
+        throwError("!!! Unknown publish group [" + theArgs.publishGroup + "], the groups are [" + groupNames.join(", ") + "]");
     }
 
     return getGroupPackages(theArgs, groups[theArgs.publishGroup]);

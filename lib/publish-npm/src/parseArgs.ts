@@ -6,6 +6,7 @@
  * Licensed under the MIT license.
  */
 
+import { arrConcat, arrSlice, strStartsWith } from "@nevware21/ts-utils";
 import { INpmPublishArgs } from "./interfaces/INpmPublishArgs";
 import { isValidTag } from "./npmCommand";
 
@@ -33,7 +34,7 @@ export function parseArgs(): INpmPublishArgs {
     let idx = 2;
     while (idx < process.argv.length) {
         let theArg = process.argv[idx];
-        if (theArg.startsWith("-")) {
+        if (strStartsWith(theArg, "-")) {
             if (theArg === "-test") {
                 theArgs.dryRun = "--dry-run";
                 console.info(" - Test Mode");
@@ -52,7 +53,7 @@ export function parseArgs(): INpmPublishArgs {
                 idx++;
             } else if (theArg === "-C" || theArg === "-c") {
                 let theFile = process.argv[idx + 1];
-                if (!theFile || theFile.startsWith("-")) {
+                if (!theFile || strStartsWith(theFile, "-")) {
                     console.error("!!! Missing file [" + theFile + "] for " + theArg);
                     return null;
                 }
@@ -82,7 +83,7 @@ export function parseArgs(): INpmPublishArgs {
         // The same command with every switch after the "--" ("npx" is the event of npm exec)
         let event = process.env.npm_lifecycle_event;
         let theCmd = (event && event !== "npx" ? "npm run " + event + " -- " : "npm exec -- publish-npm ") +
-            lostSwitches.concat(process.argv.slice(2)).join(" ");
+            arrConcat(lostSwitches, arrSlice(process.argv, 2)).join(" ");
         console.error("!!! npm didn't pass the " + lostSwitches.join(" ") + " on, add a -- before the switches, eg. " + theCmd +
             " (use '--' when PowerShell removes it)");
         return null;
