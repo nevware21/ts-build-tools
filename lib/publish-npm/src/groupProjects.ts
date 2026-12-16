@@ -8,23 +8,83 @@
 
 import * as fs from "fs";
 import * as path from "path";
+import { isArray, isBoolean, isObject, isUndefined, objForEachKey, objKeys } from "@nevware21/ts-utils";
 import { INpmPublishArgs } from "./interfaces/INpmPublishArgs";
+import { IPublishGroup } from "./interfaces/IPublishGroup";
+import { isValidTag } from "./npmCommand";
 import { findPublishGroupsFile, findRepoRoot, removeComments, removeJsonTrailingComma } from "./utils";
+
+/**
+ * Returns the folders of the group, and adds its settings to the arguments that were not passed on the command line
+ */
+function getGroupPackages(theArgs: INpmPublishArgs, group: IPublishGroup | string[]): string[] {
+    if (isArray(group)) {
+        return group as string[];
+    }
+
+    const invalid = "!!! Invalid publish group [" + theArgs.publishGroup + "] - ";
+    const { packages, stage, tag } = (group || {}) as IPublishGroup;
+    if (!isArray(packages)) {
+        throw new Error(invalid + "packages must be an array of folders");
+    }
+
+    // A misspelled setting would otherwise publish the packages, rather than stage them
+    objForEachKey(group, (name) => {
+        if (name !== "packages" && name !== "stage" && name !== "tag") {
+            throw new Error(invalid + "unknown setting [" + name + "]");
+        }
+    });
+
+    if (!isUndefined(stage) && !isBoolean(stage)) {
+        throw new Error(invalid + "stage must be true or false");
+    }
+
+    if (!isUndefined(tag) && !isValidTag(tag)) {
+        throw new Error(invalid + "invalid tag [" + tag + "]");
+    }
+
+    if (stage && !theArgs.stage) {
+        theArgs.stage = true;
+        console.info(" - Staged publishing (from the group)");
+    }
+
+    if (tag && !theArgs.tag) {
+        theArgs.tag = tag;
+        console.info(" - Tag [" + tag + "] (from the group)");
+    }
+
+    return packages;
+}
 
 export function getGroupProjects(theArgs: INpmPublishArgs): string[] {
     let publishGroup = theArgs.publishGroupDef;
     if (!publishGroup) {
         publishGroup = findPublishGroupsFile("./");
-        console.log("Using Publish Group: " + publishGroup);
+        publishGroup && console.log("Using Publish Group: " + publishGroup);
     }
 
-    if (!fs.existsSync(publishGroup)) {
-        throw new Error("!!! Unable to locate publish group definitions [" + path.join(process.cwd(), publishGroup) + "]");
+    if (!publishGroup || !fs.existsSync(publishGroup)) {
+        throw new Error("!!! Unable to locate publish group definitions [" + path.resolve(publishGroup || "publish-groups.json") + "]");
     }
 
     var groupText = removeComments(removeJsonTrailingComma(fs.readFileSync(publishGroup, "utf-8")));
 
     let groupJson = JSON.parse(groupText);
+
+    // These would be ignored, so the packages would be published rather than staged
+    const checkSettings = (values: any, prefix: string, isGroup?: (value: any) => boolean) => {
+        objForEachKey(values, (name, value) => {
+            if (/^(stage|tag)$/i.test(name) && !(isGroup && isGroup(value))) {
+                throw new Error("!!! Invalid publish group definitions [" + publishGroup + "] - [" + prefix + name + "] must be inside a group");
+            }
+        });
+    };
+
+    checkSettings(groupJson, "");
+
+    // A group can also be named stage or tag
+    checkSettings(groupJson.groups, "groups.", (value) => isArray(value) || isObject(value));
+
     let repoRoot = groupJson.repoRoot;
     if (!repoRoot) {
         repoRoot = findRepoRoot("./");
@@ -37,5 +97,11 @@ export function getGroupProjects(theArgs: INpmPublishArgs): string[] {
         theArgs.publishGroup = groupJson.default || "";
     }
 
-    return (groupJson.groups || {})[theArgs.publishGroup] || [];
+    let groups = groupJson.groups || {};
+    let groupNames = objKeys(groups);
+    if (groupNames.indexOf(theArgs.publishGroup) === -1) {
+        throw new Error("!!! Unknown publish group [" + theArgs.publishGroup + "], the groups are [" + groupNames.join(", ") + "]");
+    }
+
+    return getGroupPackages(theArgs, groups[theArgs.publishGroup]);
 }
