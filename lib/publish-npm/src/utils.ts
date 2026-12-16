@@ -77,10 +77,6 @@ export function findPublishGroupsFile(thePath: string, name = PUBLISH_GROUPS_JSO
         return;
     }, thePath);
 
-    if (!foundPath) {
-        console.error("!!! Unable to locate publish group definitions [" + path.join(process.cwd(), thePath) + "]");
-    }
-
     return foundPath;
 }
 

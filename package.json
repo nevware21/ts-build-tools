@@ -37,7 +37,8 @@
         "test:node": "cd lib && npm run test:node",
         "prep-release": "npm run cleanBuild && npm run npm-pack",
         "npm-pack": "rush npm-pack",
-        "npm-publish": "node ./lib/publish-npm/dist/bin/publish-npm.js"
+        "npm-publish": "node ./lib/publish-npm/dist/bin/publish-npm.js",
+        "npm-stage": "node ./lib/publish-npm/dist/bin/publish-npm.js -stage"
     },
     "repository": {
         "type": "git",
