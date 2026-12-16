@@ -74,7 +74,7 @@
         "@types/mocha": "^10.0.1",
         "codecov": "^3.8.3",
         "cross-env": "^10.0.0",
-        "globby": "^13.2.2",
+        "globby": "^17.0.0",
         "grunt": "^1.6.2",
         "grunt-cli": "^1.5.0",
         "rollup": "^4.25.0",
@@ -87,3 +87,4 @@
         "copyfiles": "^2.4.1"
     }
 }
+
