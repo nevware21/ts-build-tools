@@ -12,7 +12,68 @@ import * as child_process from "child_process";
 import { getGroupProjects } from "../groupProjects";
 import { parseArgs } from "../parseArgs";
 import { showHelp } from "../showHelp";
+import { getNpmCommand, getStageId, isStageSupported, MIN_STAGE_NPM_VERSION } from "../npmCommand";
 import { getNpmPackageName } from "../npmPackageName";
+import { INpmPublishArgs } from "../interfaces/INpmPublishArgs";
+
+interface IPackageFile {
+    name: string;
+    file: string;
+}
+
+function getPackageFile(theArgs: INpmPublishArgs, packageRoot: string): IPackageFile {
+    let packageJsonFile = path.join(theArgs.repoRoot, packageRoot + "/package.json");
+
+    if (!fs.existsSync(packageJsonFile)) {
+        throw new Error("!!! Source package.json doesn't exist [" + packageJsonFile + "] - [" + theArgs.repoRoot + ", " + packageRoot + "]");
+    }
+
+    let packageName = getNpmPackageName(packageJsonFile);
+    let npmPackageName = path.join(theArgs.repoRoot, packageRoot + "/" + packageName);
+    if (!fs.existsSync(npmPackageName)) {
+        throw new Error("!!! NPM Package not found [" + npmPackageName + "] - [" + theArgs.repoRoot + ", " + packageRoot + "]");
+    }
+
+    return { name: packageName, file: npmPackageName };
+}
+
+function checkStageSupport() {
+    let npmVersion = child_process.execSync("npm --version", { encoding: "utf8", stdio: [ "ignore", "pipe", "inherit" ] }).trim();
+    if (!isStageSupported(npmVersion)) {
+        throw new Error("!!! npm " + npmVersion + " doesn't support staged publishing, it needs npm " + MIN_STAGE_NPM_VERSION +
+            " or later with Node.js 22.14.0 or later (this is Node.js " + process.version + ")." +
+            " Update Node.js first if it is older, then run: npm install -g npm@11");
+    }
+}
+
+/**
+ * Runs the npm command and returns the stage id of the package (if it was staged)
+ */
+function runNpm(theArgs: INpmPublishArgs, npmCmd: string): string | null {
+    if (theArgs.stage) {
+        // Staging doesn't prompt, so the output can be read to get the stage id
+        let npmOutput = child_process.execSync(npmCmd, { encoding: "utf8", stdio: [ "inherit", "pipe", "inherit" ] });
+        console.log(npmOutput);
+
+        return getStageId(npmOutput);
+    }
+
+    // npm only prompts for the 2FA (and waits for it) when it uses the terminal
+    child_process.execSync(npmCmd, { stdio: "inherit" });
+
+    return null;
+}
+
+function showStaged(staged: { name: string, id: string }[]) {
+    console.log("\n\n##################################################################");
+    console.log(`Staged ${staged.length} package(s), they are not published until a maintainer approves them (with 2FA)`);
+    console.log(" - on npmjs.com, in the Staged Packages tab, or");
+    console.log(" - with npm, in this order:");
+    staged.forEach((thePackage) => {
+        console.log(`     npm stage approve ${thePackage.id}   (${thePackage.name})`);
+    });
+    console.log("##################################################################");
+}
 
 (function() {
     try {
@@ -20,30 +81,40 @@ import { getNpmPackageName } from "../npmPackageName";
         let theArgs = parseArgs();
         
         if (theArgs) {
-            var packages = getGroupProjects(theArgs);
+            // This also adds the settings of the group (stage and tag) to the arguments
+            let packages = getGroupProjects(theArgs);
+            let action = theArgs.stage ? "Staging" : "Publishing";
+            let staged: { name: string, id: string }[] = [];
     
-            console.log(`Publishing [${theArgs.publishGroup}] packages => ${packages.length}`);
-            packages.forEach((packageRoot) => {
-                let packageJsonFile = path.join(theArgs.repoRoot, packageRoot + "/package.json");
-    
-                if (!fs.existsSync(packageJsonFile)) {
-                    throw new Error("!!! Source package.json doesn't exist [" + packageJsonFile + "] - [" + theArgs.repoRoot + ", " + packageRoot + "]");
+            console.log(`${action} [${theArgs.publishGroup}] packages => ${packages.length}`);
+
+            // Check every package first, so a missing one doesn't leave only some of them published
+            let packageFiles = packages.map((packageRoot) => getPackageFile(theArgs, packageRoot));
+            if (theArgs.stage) {
+                checkStageSupport();
+            }
+
+            try {
+                packageFiles.forEach((packageFile) => {
+                    console.log("\n\n##################################################################");
+                    console.log(`${action} - ${packageFile.name}`);
+                    console.log("##################################################################");
+                    console.log(`npm package present ${packageFile.file}`);
+
+                    let npmCmd = getNpmCommand(theArgs, packageFile.file);
+                    console.log(`Running: "${npmCmd}"`);
+
+                    let stageId = runNpm(theArgs, npmCmd);
+                    if (stageId) {
+                        staged.push({ name: packageFile.name, id: stageId });
+                    }
+                });
+            } finally {
+                // Also when a later package failed, as the ids are needed to approve or reject the staged ones
+                if (staged.length > 0) {
+                    showStaged(staged);
                 }
-    
-                let packageName = getNpmPackageName(packageJsonFile);
-                console.log("\n\n##################################################################");
-                console.log("Publishing - " + packageName);
-                console.log("##################################################################");
-                let npmPackageName = path.join(theArgs.repoRoot, packageRoot + "/" + packageName);
-                if (!fs.existsSync(npmPackageName)) {
-                    throw new Error("!!! NPM Package not found [" + npmPackageName + "] - [" + theArgs.repoRoot + ", " + packageRoot + "]");
-                }
-                
-                console.log(`npm package present ${npmPackageName}`);
-                let npmCmd = `npm publish ${npmPackageName} --access public ${theArgs.dryRun}`;
-                console.log(`Running: \"${npmCmd}\"`);
-                child_process.execSync(npmCmd);
-            });
+            }
         } else {
             showHelp();
             process.exit(1);

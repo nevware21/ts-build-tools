@@ -7,6 +7,15 @@
  */
 
 import { INpmPublishArgs } from "./interfaces/INpmPublishArgs";
+import { isValidTag } from "./npmCommand";
+
+/**
+ * Returns true when `npm run` kept the switch for itself, as it does for a switch that isn't after a `--`. It then doesn't
+ * pass it to the script, and only sets it in the environment as `true` (another value is a setting, such as `--stage=prod`).
+ */
+function isKeptByNpm(name: string): boolean {
+    return process.env["npm_config_" + name] === "true";
+}
 
 export function parseArgs(): INpmPublishArgs {
     let theArgs: INpmPublishArgs = {
@@ -28,8 +37,27 @@ export function parseArgs(): INpmPublishArgs {
             if (theArg === "-test") {
                 theArgs.dryRun = "--dry-run";
                 console.info(" - Test Mode");
+            } else if (theArg === "-stage") {
+                theArgs.stage = true;
+                console.info(" - Staged publishing");
+            } else if (theArg === "-tag") {
+                let theTag = process.argv[idx + 1];
+                if (!isValidTag(theTag)) {
+                    console.error("!!! Missing or invalid tag [" + theTag + "] for -tag");
+                    return null;
+                }
+
+                theArgs.tag = theTag;
+                console.info(" - Tag [" + theTag + "]");
+                idx++;
             } else if (theArg === "-C" || theArg === "-c") {
-                theArgs.publishGroupDef = process.argv[idx + 1];
+                let theFile = process.argv[idx + 1];
+                if (!theFile || theFile.startsWith("-")) {
+                    console.error("!!! Missing file [" + theFile + "] for " + theArg);
+                    return null;
+                }
+
+                theArgs.publishGroupDef = theFile;
                 console.info(" - Custom Publish Group Definition [" + theArgs.publishGroupDef + "]");
                 idx++;
             } else {
@@ -44,6 +72,20 @@ export function parseArgs(): INpmPublishArgs {
         }
 
         idx++;
+    }
+
+    // Don't publish the packages when they should be staged, or when nothing should be published
+    let lostSwitches: string[] = [];
+    !theArgs.stage && isKeptByNpm("stage") && lostSwitches.push("-stage");
+    !theArgs.dryRun && isKeptByNpm("test") && lostSwitches.push("-test");
+    if (lostSwitches.length) {
+        // The same command with every switch after the "--" ("npx" is the event of npm exec)
+        let event = process.env.npm_lifecycle_event;
+        let theCmd = (event && event !== "npx" ? "npm run " + event + " -- " : "npm exec -- publish-npm ") +
+            lostSwitches.concat(process.argv.slice(2)).join(" ");
+        console.error("!!! npm didn't pass the " + lostSwitches.join(" ") + " on, add a -- before the switches, eg. " + theCmd +
+            " (use '--' when PowerShell removes it)");
+        return null;
     }
 
     return theArgs;

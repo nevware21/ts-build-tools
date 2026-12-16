@@ -92,6 +92,15 @@ Update **all** of the following files in a single commit:
 9. **`common/config/rush/npm-shrinkwrap.json`**
    - After making the changes above, run `node common/scripts/install-run-rush.js update` so the shrinkwrap records the new internal package versions, and include the updated file in the release commit.
 
+### Publishing
+
+After the release commit is merged, from an up-to-date `main`:
+
+1. `npm run rebuild` and `npm run npm-pack`.
+2. `npm run npm-stage -- -test` for a trial run, then `npm run npm-stage` to stage the packages (needs npm 11.15.0 or later with Node.js 22.14.0 or later).
+3. Approve the staged packages (with 2FA) in the listed order, as `@nevware21/rollup-pre-proc` depends on `@nevware21/ts-preproc`.
+4. Tag the release commit with the version (such as `0.1.5`).
+
 ### CHANGELIST.md Format
 
 Each released version entry follows this pattern:
