@@ -7,11 +7,16 @@
  */
 
 import * as fs from "fs";
-import { arrForEach, strIndexOf, throwError } from "@nevware21/ts-utils";
+import { arrForEach, strIndexOf, strSubstring, throwError } from "@nevware21/ts-utils";
 import { undefSrc } from "./undef";
 import { LineEnding, getLines } from "./getLines";
 import { convertFile } from "./convertFile";
 import { IStateContext } from "./interfaces/IStateContext";
+
+/**
+ * The bytes of a UTF-8 byte order mark
+ */
+const UTF8_BOM = [ 0xEF, 0xBB, 0xBF ];
 
 /**
  * Reads a file as UTF-8, or (when it is not valid UTF-8, such as a Windows-1252 file) as Latin-1, so that
@@ -24,10 +29,28 @@ function readSource(inputFile: string): { src: string, encoding: "utf8" | "latin
 
     // A byte that is not valid is read as U+FFFD (which a valid file may also contain)
     if (strIndexOf(src, "\uFFFD") !== -1 && !Buffer.from(src, "utf8").equals(content)) {
-        return { src: content.toString("latin1"), encoding: "latin1" };
+        // A UTF-8 byte order mark is read as the character U+FEFF, as for a UTF-8 file, rather than as the three
+        // Latin-1 characters U+00EF U+00BB U+00BF, which would hide a directive on the first line (writeSource
+        // writes it back as the same bytes)
+        let hasBom = content.length >= UTF8_BOM.length && content[0] === UTF8_BOM[0] && content[1] === UTF8_BOM[1] &&
+            content[2] === UTF8_BOM[2];
+
+        return { src: (hasBom ? "\uFEFF" : "") + content.toString("latin1", hasBom ? UTF8_BOM.length : 0), encoding: "latin1" };
     }
 
     return { src, encoding: "utf8" };
+}
+
+/**
+ * Writes the source with the encoding it was read with (see readSource), and a leading U+FEFF of a Latin-1
+ * source as the bytes of the UTF-8 byte order mark that it was read from.
+ */
+function writeSource(inputFile: string, src: string, encoding: "utf8" | "latin1") {
+    if (encoding === "latin1" && src.charCodeAt(0) === 0xFEFF) {
+        fs.writeFileSync(inputFile, Buffer.concat([ Buffer.from(UTF8_BOM), Buffer.from(strSubstring(src, 1), "latin1") ]));
+    } else {
+        fs.writeFileSync(inputFile, src, { encoding });
+    }
 }
 
 /**
@@ -80,6 +103,6 @@ export function processFile(globalContext: IStateContext, restoreOnly: boolean, 
         // File Changed
         console.debug("     - Updating: " + inputFile);
 
-        fs.writeFileSync(inputFile, newSrc, { encoding });
+        writeSource(inputFile, newSrc, encoding);
     }
 }

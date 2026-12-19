@@ -362,7 +362,7 @@ When `removeExcluded` is `true`, both the excluded content lines **and** all pre
 directive lines (`//# ifdef`, `//# else`, `//# endif`, `//# define`, etc.) are deleted from
 the output. The result is a clean bundle with no preprocessing artifacts. A directive line that is
 reported as an unknown directive because of the text after its keyword (such as `//# endif DEBUG`,
-which does not end the block) is removed too.
+which does not end the block, except the block of a misspelled `#if`, `#ifdef` or `#ifndef`) is removed too.
 
 **Source:**
 ```ts
@@ -570,25 +570,39 @@ the module and line:
 
 - An `#if` or `#elif` expression that is not valid JavaScript, or that is missing (such as a bare
   `//#if`, or `//#if;`), fails the build, also inside an excluded block, for an `#elif` that is not evaluated
-  because an earlier branch was included, and for an `#elif` without a matching `#if`. This includes a comment such as `// # if you need this`, which
+  because an earlier branch was included (or because it belongs to the chain of a misspelled `#if`, `#ifdef` or
+  `#ifndef`), and for an `#elif` without a matching `#if`. This includes a comment such as `// # if you need this`, which
   is an `#if` directive. An expression that assigns to or deletes a name, or changes `this`, when it
   is evaluated (such as `#if DEBUG = 1`) also fails the build: use `==` or `===` to compare (only the
   names are checked, not the properties of their values). An `#if` is evaluated also inside an
-  excluded block, and an `#elif` only when no earlier branch was included.
+  excluded block, and an `#elif` only when no earlier branch was included (and never in the chain of a
+  misspelled `#if`, `#ifdef` or `#ifndef`).
 - The following are reported as rollup warnings, and the build continues:
   - an unknown directive, such as `//# endfi` (other `//#` comments followed by a word, except `#region`,
     `#endregion`, `# sourceMappingURL=`, `# sourceURL=`, `# debugId=`, `# allFunctionsCalledOnLoad` and
     annotations such as `#__PURE__`, are reported as likely misspelled directives), or an `#else` or `#endif` followed by text other
-    than a `//` comment (such as `//# endif DEBUG`), which does not end the block
+    than a `//` comment (such as `//# endif DEBUG` or `//# endifDEBUG`), which does not end the block (except
+    that an `#endif` followed by other text ends the block of a misspelled `#if`, `#ifdef` or `#ifndef`)
+  - a misspelled `#if`, `#ifdef` or `#ifndef` (such as `//# ifdef!DEBUG`, `//# ifdefDEBUG` or `//# if$X`), which
+    still starts a block, so its `#endif` does not end the enclosing block; as its condition is not known, the
+    lines of the block and of its `#elif` and `#else` branches are included or excluded with the enclosing block (an
+    `#if` directly followed by an ASCII letter, a digit or `_`, such as `//# ifDEBUG`, is not a directive, but one
+    of the other `//#` comments above)
+  - each line of the `//#<Directive>:<Comment>` form of `@nevware21/ts-preproc` 0.1.5 (such as
+    `//#ifdef:debug only` ... `//#endif:debug only`), which is otherwise ignored, as in 0.1.5 (an `#ifdef:` line
+    does not start a block), except that an `#endif:` line now ends the block of a misspelled `#if`, `#ifdef` or
+    `#ifndef`; a comment after the name, as its grammar also allowed (such as `//# ifdef DEBUG:why`), is part of
+    the name, as in 0.1.5, and such a name is now reported as an invalid name (see below)
   - an `#endif`, `#else` or `#elif` without a matching `#if`, `#ifdef` or `#ifndef`
   - a second `#else`, or an `#elif` after the `#else`, of the same block
   - an `#if`, `#ifdef` or `#ifndef` block (or its `#elif` or `#else` branch) that is not closed by
     an `#endif` in the same module
   - an `#ifdef`, `#ifndef` or `#undef` without a name (such as a bare `//#ifdef`, or `//#ifdef// TODO`,
-    which still open a block), or with a name that contains spaces or parentheses other than
-    around it (such as `//#ifdef (A)(B)`), and a `#define` without a name (such as a bare
-    `//#define`, or `//#define // comment`) or with a name that contains parentheses (such as
-    `//#define NAME(arg)`), which defines nothing
+    which still open a block), or with a name that contains spaces, parentheses other than
+    around it (such as `//#ifdef (A)(B)`) or a `:` (such as `//#ifdef DEBUG:why`, which checks the name
+    `DEBUG:why`), and a `#define` without a name (such as a bare `//#define`, or `//#define // comment`)
+    or with a name that contains parentheses (such as `//#define NAME(arg)`), which defines nothing, or a
+    `:` (such as `//#define DEBUG:why`, which defines `DEBUG:why`)
   - a `sourceGroup` folder that does not exist
   - a `sourceGroup` that contains none of the modules of the build, or whose modules do not match the
     `include` / `exclude` patterns (at the end of the build; not in the Vite dev server, which loads
