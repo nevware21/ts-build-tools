@@ -6,6 +6,8 @@
  * Licensed under the MIT license.
  */
 
+import { strReplace } from "@nevware21/ts-utils";
+
 // A line commented out by an earlier run: the indentation, "//#:" (or "// #:"), an optional label
 // and, unless the line was empty (and its trailing space was removed, such as by an editor), a space
 // followed by the original line. The indentation and each of these spaces may be any whitespace
@@ -20,7 +22,7 @@ const UNDEF = /^([^\S\r\n]*)\/\/[^\S\r\n]?#:(\([^)\r\n]+\))?(?:[^\S\r\n]([^\r\n]
  * @returns The restored source
  */
 export const undefSrc = (src: string) => {
-    return src.replace(UNDEF, (all, g1, g2, g3) => {
+    return strReplace(src, UNDEF, (all, g1, g2, g3) => {
         return g1 + (g3 || "");
     });
 }

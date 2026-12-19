@@ -7,7 +7,7 @@
  */
 
 import * as fs from "fs";
-import { arrForEach } from "@nevware21/ts-utils";
+import { arrForEach, strIndexOf, throwError } from "@nevware21/ts-utils";
 import { undefSrc } from "./undef";
 import { LineEnding, getLines } from "./getLines";
 import { convertFile } from "./convertFile";
@@ -23,7 +23,7 @@ function readSource(inputFile: string): { src: string, encoding: "utf8" | "latin
     let src = content.toString("utf8");
 
     // A byte that is not valid is read as U+FFFD (which a valid file may also contain)
-    if (src.indexOf("\uFFFD") !== -1 && !Buffer.from(src, "utf8").equals(content)) {
+    if (strIndexOf(src, "\uFFFD") !== -1 && !Buffer.from(src, "utf8").equals(content)) {
         return { src: content.toString("latin1"), encoding: "latin1" };
     }
 
@@ -54,7 +54,7 @@ export function processFile(globalContext: IStateContext, restoreOnly: boolean, 
             });
         } catch (e) {
             // Stop without updating the file
-            throw new Error(`${inputFile}:${(e && e.line) || 0}: ${(e && e.message) || e}`);
+            throwError(`${inputFile}:${(e && e.line) || 0}: ${(e && e.message) || e}`);
         }
 
         if (changed) {

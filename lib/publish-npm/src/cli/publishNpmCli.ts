@@ -9,6 +9,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as child_process from "child_process";
+import { arrForEach, arrMap, strTrim, throwError } from "@nevware21/ts-utils";
 import { getGroupProjects } from "../groupProjects";
 import { parseArgs } from "../parseArgs";
 import { showHelp } from "../showHelp";
@@ -25,22 +26,22 @@ function getPackageFile(theArgs: INpmPublishArgs, packageRoot: string): IPackage
     let packageJsonFile = path.join(theArgs.repoRoot, packageRoot + "/package.json");
 
     if (!fs.existsSync(packageJsonFile)) {
-        throw new Error("!!! Source package.json doesn't exist [" + packageJsonFile + "] - [" + theArgs.repoRoot + ", " + packageRoot + "]");
+        throwError("!!! Source package.json doesn't exist [" + packageJsonFile + "] - [" + theArgs.repoRoot + ", " + packageRoot + "]");
     }
 
     let packageName = getNpmPackageName(packageJsonFile);
     let npmPackageName = path.join(theArgs.repoRoot, packageRoot + "/" + packageName);
     if (!fs.existsSync(npmPackageName)) {
-        throw new Error("!!! NPM Package not found [" + npmPackageName + "] - [" + theArgs.repoRoot + ", " + packageRoot + "]");
+        throwError("!!! NPM Package not found [" + npmPackageName + "] - [" + theArgs.repoRoot + ", " + packageRoot + "]");
     }
 
     return { name: packageName, file: npmPackageName };
 }
 
 function checkStageSupport() {
-    let npmVersion = child_process.execSync("npm --version", { encoding: "utf8", stdio: [ "ignore", "pipe", "inherit" ] }).trim();
+    let npmVersion = strTrim(child_process.execSync("npm --version", { encoding: "utf8", stdio: [ "ignore", "pipe", "inherit" ] }));
     if (!isStageSupported(npmVersion)) {
-        throw new Error("!!! npm " + npmVersion + " doesn't support staged publishing, it needs npm " + MIN_STAGE_NPM_VERSION +
+        throwError("!!! npm " + npmVersion + " doesn't support staged publishing, it needs npm " + MIN_STAGE_NPM_VERSION +
             " or later with Node.js 22.14.0 or later (this is Node.js " + process.version + ")." +
             " Update Node.js first if it is older, then run: npm install -g npm@11");
     }
@@ -69,7 +70,7 @@ function showStaged(staged: { name: string, id: string }[]) {
     console.log(`Staged ${staged.length} package(s), they are not published until a maintainer approves them (with 2FA)`);
     console.log(" - on npmjs.com, in the Staged Packages tab, or");
     console.log(" - with npm, in this order:");
-    staged.forEach((thePackage) => {
+    arrForEach(staged, (thePackage) => {
         console.log(`     npm stage approve ${thePackage.id}   (${thePackage.name})`);
     });
     console.log("##################################################################");
@@ -89,13 +90,13 @@ function showStaged(staged: { name: string, id: string }[]) {
             console.log(`${action} [${theArgs.publishGroup}] packages => ${packages.length}`);
 
             // Check every package first, so a missing one doesn't leave only some of them published
-            let packageFiles = packages.map((packageRoot) => getPackageFile(theArgs, packageRoot));
+            let packageFiles = arrMap(packages, (packageRoot) => getPackageFile(theArgs, packageRoot));
             if (theArgs.stage) {
                 checkStageSupport();
             }
 
             try {
-                packageFiles.forEach((packageFile) => {
+                arrForEach(packageFiles, (packageFile) => {
                     console.log("\n\n##################################################################");
                     console.log(`${action} - ${packageFile.name}`);
                     console.log("##################################################################");

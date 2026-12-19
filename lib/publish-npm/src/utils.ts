@@ -8,16 +8,16 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { strEndsWith, strLeft, strRight } from "@nevware21/ts-utils";
+import { strEndsWith, strLeft, strReplace, strRight } from "@nevware21/ts-utils";
 
 const PUBLISH_GROUPS_JSON = "publish-groups.json";
 
 export function removeJsonTrailingComma(text: string): string {
-    return text.replace(/,(\s*[}\],])/g, "$1");
+    return strReplace(text, /,(\s*[}\],])/g, "$1");
 }
 
 export function removeComments(text: string): string {
-    return text.replace(/(\s*\/\/\s*.*$)|(\s*$)/gm, "");
+    return strReplace(text, /(\s*\/\/\s*.*$)|(\s*$)/gm, "");
 }
 
 export function findPath(cb: (thePath: string) => string, thePath: string, cnt = 0): string {
@@ -29,10 +29,10 @@ export function findPath(cb: (thePath: string) => string, thePath: string, cnt =
         thePath = "./";
     }
 
-    thePath = thePath.replace(/\\/g, "/").replace("/./", "/");
+    thePath = strReplace(strReplace(thePath, /\\/g, "/"), "/./", "/");
     let foundPath = cb(thePath);
     if (foundPath || foundPath === null) {
-        return foundPath ? foundPath.replace(/\\/g, "/") : foundPath;
+        return foundPath ? strReplace(foundPath, /\\/g, "/") : foundPath;
     }
 
     let current: string;
@@ -85,7 +85,7 @@ export function findRepoRoot(thePath: string): string {
         console.log("Checking [" + thePath + ".git]");
         if (fs.existsSync(thePath + ".git")) {
             // Looks like we are at the root of the repo, so stop
-            return thePath.replace(/\\/g, "/").replace("/./", "/");
+            return strReplace(strReplace(thePath, /\\/g, "/"), "/./", "/");
         }
 
         return;
