@@ -67,7 +67,8 @@ export function getGroupProjects(theArgs: INpmPublishArgs): string[] {
         throwError("!!! Unable to locate publish group definitions [" + path.resolve(publishGroup || "publish-groups.json") + "]");
     }
 
-    var groupText = removeComments(removeJsonTrailingComma(fs.readFileSync(publishGroup, "utf-8")));
+    // The comments are removed first, so a trailing comma that a comment follows (such as `"./lib/a", // last`) is removed too
+    var groupText = removeJsonTrailingComma(removeComments(fs.readFileSync(publishGroup, "utf-8")));
 
     let groupJson = JSON.parse(groupText);
 
@@ -90,7 +91,8 @@ export function getGroupProjects(theArgs: INpmPublishArgs): string[] {
         repoRoot = findRepoRoot("./");
     }
 
-    theArgs.repoRoot = strReplace(path.relative(process.cwd(), path.join(process.cwd(), (repoRoot || ""))), /\\/g, "/");
+    // A repoRoot is relative to the current folder unless it is absolute (path.join would add an absolute one to the current folder)
+    theArgs.repoRoot = strReplace(path.relative(process.cwd(), path.resolve(process.cwd(), (repoRoot || ""))), /\\/g, "/");
     console.log("Repo: " + theArgs.repoRoot);
 
     if (!theArgs.publishGroup) {
