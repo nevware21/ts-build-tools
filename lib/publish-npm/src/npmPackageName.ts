@@ -7,6 +7,7 @@
  */
 
 import * as fs from "fs";
+import { strReplace } from "@nevware21/ts-utils";
 import { removeJsonTrailingComma } from "./utils";
 
 export function getNpmPackageName(packageJsonFile: string) {
@@ -18,7 +19,7 @@ export function getNpmPackageName(packageJsonFile: string) {
 
     let theNpmPackageName = packageName + "-" + packageVersion;
 
-    theNpmPackageName = theNpmPackageName.replace("@", "").replace("/", "-");
+    theNpmPackageName = strReplace(strReplace(theNpmPackageName, "@", ""), "/", "-");
 
     return theNpmPackageName + ".tgz";
 }

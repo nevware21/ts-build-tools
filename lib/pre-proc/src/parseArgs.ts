@@ -1,4 +1,4 @@
-import { strSplit, strStartsWith } from "@nevware21/ts-utils";
+import { arrIndexOf, strSplit, strStartsWith } from "@nevware21/ts-utils";
 import { IPreProcArgs } from "./interfaces/IPreArgs";
 
 const DEFAULT_PREPROC_DEF = "../pre-proc.json";
@@ -14,7 +14,7 @@ const VALUE_SWITCHES = ["-D", "-C", "-c", "-R", "-r"];
 const HELP_SWITCHES = ["-h", "--help"];
 
 function isSwitch(theArg: string): boolean {
-    return theArg === "-restore" || VALUE_SWITCHES.indexOf(theArg) !== -1 || HELP_SWITCHES.indexOf(theArg) !== -1;
+    return theArg === "-restore" || arrIndexOf(VALUE_SWITCHES, theArg) !== -1 || arrIndexOf(HELP_SWITCHES, theArg) !== -1;
 }
 
 export function parseArgs(cwd: string, cmdArgs: string[]): IPreProcArgs {
@@ -43,10 +43,10 @@ export function parseArgs(cwd: string, cmdArgs: string[]): IPreProcArgs {
             if (theArg === "-restore") {
                 preProcArgs.restoreOnly = true;
                 console.info(" - Restoring File(s)");
-            } else if (HELP_SWITCHES.indexOf(theArg) !== -1) {
+            } else if (arrIndexOf(HELP_SWITCHES, theArg) !== -1) {
                 preProcArgs.help = true;
                 return preProcArgs;
-            } else if (VALUE_SWITCHES.indexOf(theArg) !== -1) {
+            } else if (arrIndexOf(VALUE_SWITCHES, theArg) !== -1) {
                 // The value may start with a "-" (such as a file name), unless it is another switch
                 idx++;
                 if (idx >= cmdArgs.length || isSwitch(cmdArgs[idx])) {

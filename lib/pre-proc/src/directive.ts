@@ -6,6 +6,8 @@
  * Licensed under the MIT license.
  */
 
+import { arrIndexOf, strIndexOf, strSubstring, strTrim } from "@nevware21/ts-utils";
+
 /**
  * Matches a directive line: optional indentation, `//`, at most one space, `#`, then one of the
  * supported directive keywords. Other `//#` comments (such as `// #region` or `//# sourceMappingURL=`)
@@ -55,7 +57,7 @@ export function parseDirective(line: string): IDirective | null {
     if (matches) {
         return {
             prefix: matches[1],
-            directive: matches[2].trim()
+            directive: strTrim(matches[2])
         };
     }
 
@@ -85,8 +87,8 @@ export function isDirective(line: string): boolean {
 export function getUnknownDirective(line: string): string | null {
     if (!DIRECTIVE_REGEX.test(line)) {
         let matches = DIRECTIVE_LIKE_REGEX.exec(line);
-        if (matches && KNOWN_COMMENTS.indexOf(matches[1]) === -1 && !ANNOTATION_REGEX.test(matches[1])) {
-            return line.substring(line.indexOf("#") + 1).trim();
+        if (matches && arrIndexOf(KNOWN_COMMENTS, matches[1]) === -1 && !ANNOTATION_REGEX.test(matches[1])) {
+            return strTrim(strSubstring(line, strIndexOf(line, "#") + 1));
         }
     }
 
