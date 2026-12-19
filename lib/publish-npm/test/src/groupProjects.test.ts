@@ -6,6 +6,8 @@
  * Licensed under the MIT license.
  */
 
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { expect } from "@nevware21/tripwire";
 import { getGroupProjects } from "../../src/groupProjects";
@@ -101,6 +103,29 @@ describe("getGroupProjects", () => {
         ]);
 
         expect(publishArgs.repoRoot).equals("../..");
+    });
+
+    it("should use an absolute repoRoot of the config file", () => {
+        const repoRoot = path.resolve("../..");
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "publish-groups-"));
+        try {
+            const configFile = path.join(dir, "publish-groups.json");
+            fs.writeFileSync(configFile, JSON.stringify({ repoRoot: repoRoot, groups: { preProc: [ "./lib/pre-proc" ] } }));
+
+            let publishArgs: INpmPublishArgs = {
+                publishGroupDef: configFile,
+                repoRoot: null as any,
+                publishGroup: "preProc",
+                dryRun: ""
+            };
+
+            expect(getGroupProjects(publishArgs)).deep.equals([ "./lib/pre-proc" ]);
+
+            // Relative to the current folder (rather than the absolute path added to it)
+            expect(publishArgs.repoRoot).equals("../..");
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     describe("a group with settings", () => {

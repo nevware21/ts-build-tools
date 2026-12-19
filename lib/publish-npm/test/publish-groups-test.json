@@ -27,7 +27,7 @@
             "tag": "next",
             "packages": [
                 "./lib/pre-proc",
-                "./lib/publish-npm",
+                "./lib/publish-npm", // A trailing comma followed by a comment
             ]
         },
         "notStaged": {
