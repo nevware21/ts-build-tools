@@ -13,6 +13,16 @@
         },
         {
             "commandKind": "bulk",
+            "name": "test:node",
+            "summary": "Run the node tests of all packages",
+            "description": "Runs only the test:node script (the mocha tests, with nyc) of each project, without the Grunt (lint and compile of the tests) and coverage:report steps of its test script",
+            "safeForSimultaneousRushProcesses": false,
+            "enableParallelism": false,
+            "ignoreMissingScript": false,
+            "allowWarningsInSuccessfulBuild": true
+        },
+        {
+            "commandKind": "bulk",
             "name": "lint",
             "summary": "Run all tslint for all packages",
             "description": "Runs tslint for all projects",
