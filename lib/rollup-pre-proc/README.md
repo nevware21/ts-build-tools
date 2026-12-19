@@ -456,16 +456,22 @@ instead, without changing the files on disk:
 
 4. **Check the other plugins when the TypeScript is now compiled by rollup.** If the build used to
    bundle the JavaScript written by `tsc` and now compiles the TypeScript in rollup (such as with
-   `@rollup/plugin-typescript`), plugins that select the modules by extension must also accept
+   `rollup-plugin-typescript2`), plugins that select the modules by extension must also accept
    `.ts` files. For example, `rollup-plugin-cleanup` only processes `.js`, `.jsx` and `.mjs` files
    by default, so the comments of the TypeScript modules stay in the bundle unless you add
    `extensions: ["js", "jsx", "mjs", "ts", "tsx"]`.
-5. **Check the places of the directives** with `@rollup/plugin-typescript`. The CLI applied them
-   before TypeScript compiled the file, while the plugin only finds the ones that are still in the
+5. **Compile the TypeScript with `rollup-plugin-typescript2`, listed after this plugin.** It
+   compiles the code that the plugin processed, as TypeScript compiled the files that the CLI
+   processed, so the directives can stay where they are, and TypeScript type-checks the code without
+   the excluded blocks (see [Using with TypeScript](#using-with-typescript)). With
+   `@rollup/plugin-typescript`, check the places of the directives: the CLI applied them before
+   TypeScript compiled the file, while the plugin only finds the ones that are still in the
    JavaScript that TypeScript writes. It drops or moves them in some places, such as after the last
    member of a class or (with an ES5 target) in an `async` function, see
-   [Using with TypeScript](#using-with-typescript).
-6. **Expect the module order to differ** with `@rollup/plugin-typescript`. TypeScript decides
+   [With @rollup/plugin-typescript](#with-rollupplugin-typescript).
+6. **Expect the module order to differ** with `@rollup/plugin-typescript` (not with
+   `rollup-plugin-typescript2` listed after this plugin, which compiles the code without the excluded
+   blocks, as TypeScript did after the CLI). TypeScript decides
    which imports to drop (the ones that are not used as values) from the whole file, before this
    plugin applies the directives. So an import that is only used inside an excluded block is kept,
    while the CLI hid that code from TypeScript, which dropped the import. Rollup then still loads
@@ -493,10 +499,11 @@ a previous ts-preproc run, restoring the original clean source before the plugin
 definitions are applied.
 
 > **TypeScript sources:** restoring commented out code is only safe when the plugin receives
-> the source text itself. With `@rollup/plugin-typescript` the plugin receives the compiled
-> JavaScript (see [Using with TypeScript](#using-with-typescript)), where a line the CLI
-> commented out is still uncompiled TypeScript, and TypeScript has already dropped any import
-> that was only used by that code. Restoring it can break the build, or fail at runtime with
+> the source text itself, as it does with `rollup-plugin-typescript2` listed after it (see
+> [Using with TypeScript](#using-with-typescript)). With `@rollup/plugin-typescript` (or
+> `rollup-plugin-typescript2` listed first) the plugin receives the compiled JavaScript, where a
+> line the CLI commented out is still uncompiled TypeScript, and TypeScript has already dropped any
+> import that was only used by that code. Restoring it can break the build, or fail at runtime with
 > no build error. In that setup, use the **same definitions** in both tools (the plugin then
 > has nothing to restore), or run `ts-preproc-restore` before bundling.
 
@@ -539,8 +546,9 @@ Source file → ts-preproc (prod definitions) → file with //#: markers for pro
 ```
 
 The `//#:` markers written by ts-preproc are stripped, and the plugin applies its own
-(different) definitions. When the plugin receives the source text (JavaScript sources, or a
-TypeScript plugin that compiles the code it receives), you can use ts-preproc for
+(different) definitions. When the plugin receives the source text (JavaScript sources, or
+TypeScript compiled by a plugin listed after it that compiles the code it receives, such as
+`rollup-plugin-typescript2`), you can use ts-preproc for
 development-time source management with one set of definitions and the plugin with a
 different set for the final bundle. When the TypeScript is compiled before the plugin sees it,
 code that ts-preproc commented out cannot be restored safely: use the same definitions instead.
@@ -794,9 +802,68 @@ To reuse the folders defined for a source group in a `ts-preproc` config file, u
 
 ### Using with TypeScript
 
-`@rollup/plugin-typescript` compiles each TypeScript file when rollup loads it, so this plugin
-processes the compiled JavaScript, whatever the order of the plugins. The directives must
-therefore still be in that output:
+List [`rollup-plugin-typescript2`](https://github.com/ezolenko/rollup-plugin-typescript2) after this
+plugin. It compiles the code that it receives from the plugins before it (in its `transform` hook), so
+this plugin processes the TypeScript source, as the `ts-preproc` CLI does, and TypeScript compiles and
+type-checks each module without its excluded blocks:
+
+```js
+// rollup.config.js
+import { rollupPreProc } from "@nevware21/rollup-pre-proc";
+import typescript from "rollup-plugin-typescript2";
+
+export default {
+  input: "src/index.ts",
+  output: { file: "dist/bundle.js", format: "esm", sourcemap: true },
+  plugins: [
+    rollupPreProc({
+      definitions: { PRODUCTION: true }
+    }),
+    typescript()
+  ]
+};
+```
+
+- Code that an excluded block breaks fails the build, such as a call to a function that is declared in
+  the block (`TS2304: Cannot find name`), with the `check` and `abortOnError` options of
+  `rollup-plugin-typescript2` on, as they are by default. In comment-out mode (the default) the lines
+  keep their numbers, so a type error has the line of the source file; with `removeExcluded: true` it
+  has the line of the code without the excluded lines. To ship a bundle without the excluded code and
+  keep the lines, comment out per file and clean the bundle (see
+  [Comment out per file, clean the bundle](#comment-out-per-file-clean-the-bundle)).
+- TypeScript drops an import that is only used in an excluded block, as with the CLI, so rollup does
+  not load that module.
+- Code that the `ts-preproc` CLI commented out can be restored with other definitions (see
+  [Using both ts-preproc and this plugin](#using-both-ts-preproc-and-this-plugin)).
+- The directives can be anywhere: the limits of `@rollup/plugin-typescript` (below) do not apply.
+- Rollup combines the source maps of the two plugins, so the bundle maps back to the TypeScript source.
+
+A module is type-checked against the other modules as `rollup-plugin-typescript2` has them at that
+point: a module that it has not compiled yet (such as one that the module imports) is read from disk,
+with all of its blocks. So an import of a function that another module declares in an excluded block is
+not reported by TypeScript, but rollup still fails the build, as that module does not export it
+(`"helper" is not exported by ...`).
+
+When `rollup-plugin-typescript2` is listed first, it compiles and type-checks the original source, and
+this plugin processes the JavaScript that it writes, as with `@rollup/plugin-typescript`.
+
+Plugins that only remove the types (such as those for esbuild, SWC, Sucrase or Babel) also compile the
+code that they receive, so this plugin processes the TypeScript source when it is listed before them,
+but they do not type-check it.
+
+#### With @rollup/plugin-typescript
+
+`@rollup/plugin-typescript` compiles and type-checks the TypeScript files on disk when rollup loads
+them (in its `load` hook, which rollup runs before the `transform` hook of this plugin). So this plugin
+processes the compiled JavaScript, whatever the order of the plugins, and TypeScript does not report
+the code that an excluded block breaks, such as a call to a function that is declared in the block:
+the build passes, and the code fails when it runs. TypeScript also keeps an import that is only used in
+an excluded block (see step 6 of
+[Moving from the ts-preproc CLI to the plugin](#moving-from-the-ts-preproc-cli-to-the-plugin)), and
+code that the `ts-preproc` CLI commented out cannot be restored safely (see
+[Using both ts-preproc and this plugin](#using-both-ts-preproc-and-this-plugin)).
+
+The directives must still be in the JavaScript that TypeScript writes:
 
 - Do not set `removeComments: true` in the TypeScript config used for the bundle.
 - Make sure that each directive is followed by code that remains in the JavaScript output.
@@ -852,16 +919,17 @@ therefore still be in that output:
 - In an `enum`, give the member after a block a value (such as `C = 1`). TypeScript otherwise numbers it
   before this plugin leaves out the members of the block, so the excluded members are counted.
 
-The `ts-preproc` CLI does not have these limits (from the code that has to follow a directive), as it
-comments out the excluded code before TypeScript compiles the file.
+The `ts-preproc` CLI and `rollup-plugin-typescript2` (listed after this plugin) do not have these limits
+(from the code that has to follow a directive), as the excluded code is commented out (or removed)
+before TypeScript compiles the file.
 
-With a plugin that compiles the code it receives from the earlier plugins (rather than the file on
-disk), this plugin sees the original TypeScript when it is listed before that plugin.
+#### With TypeScript 7.0
 
-TypeScript 7.0 does not have the JavaScript API that `@rollup/plugin-typescript` uses. To build with
-it, compile with `tsc` first (keeping the comments, as above) and bundle the JavaScript that it
-writes: select those modules with `include` (such as `build/**/*.js`) rather than a `sourceGroup`,
-whose folders are those of the TypeScript sources (see
+TypeScript 7.0 does not have the JavaScript API that `rollup-plugin-typescript2` and
+`@rollup/plugin-typescript` use. To build with it, compile with `tsc` first and bundle the JavaScript
+that it writes, with the limits listed for
+[@rollup/plugin-typescript](#with-rollupplugin-typescript): select those modules with `include` (such
+as `build/**/*.js`) rather than a `sourceGroup`, whose folders are those of the TypeScript sources (see
 [Limiting processing to a source group](#limiting-processing-to-a-source-group)).
 
 ### Using with Vite
@@ -886,7 +954,7 @@ export default defineConfig(({ mode }) => ({
 
 Vite compiles TypeScript without keeping all of the comments, so the plugin runs before the plugins of
 Vite (it sets `enforce: "pre"`, which rollup ignores), wherever it is in the list. It therefore processes the
-TypeScript sources, and does not have the limits listed in [Using with TypeScript](#using-with-typescript).
+TypeScript sources, and does not have the limits listed for [@rollup/plugin-typescript](#with-rollupplugin-typescript).
 When another plugin in your config must run before it (such as one that writes directives), list that plugin
 first and give it `enforce: "pre"` too.
 
@@ -898,7 +966,7 @@ text of the page.
 ```js
 // rollup.config.prod.js
 import { rollupPreProc } from "@nevware21/rollup-pre-proc";
-import typescript from "@rollup/plugin-typescript";
+import typescript from "rollup-plugin-typescript2";
 import { nodeResolve } from "@rollup/plugin-node-resolve";
 
 export default {
@@ -924,7 +992,7 @@ export default {
 ```js
 // rollup.config.debug.js
 import { rollupPreProc } from "@nevware21/rollup-pre-proc";
-import typescript from "@rollup/plugin-typescript";
+import typescript from "rollup-plugin-typescript2";
 
 export default {
   input: "src/index.ts",
@@ -948,7 +1016,7 @@ export default {
 ```js
 // rollup.config.js
 import { rollupPreProc } from "@nevware21/rollup-pre-proc";
-import typescript from "@rollup/plugin-typescript";
+import typescript from "rollup-plugin-typescript2";
 
 export default {
   input: "src/index.ts",
@@ -972,7 +1040,7 @@ the bundle cleanup then removes the leftover preprocessor comments from the fina
 ```js
 // rollup.config.js
 import { rollupPreProc } from "@nevware21/rollup-pre-proc";
-import typescript from "@rollup/plugin-typescript";
+import typescript from "rollup-plugin-typescript2";
 
 export default {
   input: "src/index.ts",
