@@ -33,7 +33,7 @@
         "istanbul-lib-coverage": "^3.0.0",
         "istanbul-lib-report": "^3.0.0",
         "istanbul-reports": "^3.0.2",
-        "magic-string": "^0.30.10",
+        "magic-string": "^1.4.5",
         "rollup": "^4.27.3",
         "rollup-plugin-cleanup": "^3.2.1",
         "rollup-plugin-minify-es": "^1.1.1",
@@ -385,6 +385,14 @@
         }
       }
     },
+    "node_modules/@rollup/plugin-commonjs/node_modules/magic-string": {
+      "version": "0.30.21",
+      "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz",
+      "integrity": "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==",
+      "dependencies": {
+        "@jridgewell/sourcemap-codec": "^1.5.5"
+      }
+    },
     "node_modules/@rollup/plugin-json": {
       "version": "6.2.0",
       "resolved": "https://registry.npmjs.org/@rollup/plugin-json/-/plugin-json-6.2.0.tgz",
@@ -446,6 +454,14 @@
         "rollup": {
           "optional": true
         }
+      }
+    },
+    "node_modules/@rollup/plugin-strip/node_modules/magic-string": {
+      "version": "0.30.21",
+      "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz",
+      "integrity": "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==",
+      "dependencies": {
+        "@jridgewell/sourcemap-codec": "^1.5.5"
       }
     },
     "node_modules/@rollup/pluginutils": {
@@ -874,7 +890,7 @@
     "node_modules/@rush-temp/rollup-pre-proc": {
       "version": "0.0.0",
       "resolved": "file:projects/rollup-pre-proc.tgz",
-      "integrity": "sha512-Y7E29ZWwfEBKkHiTcaiapoOHVtKyaH0RjaT1WSpQabV8lI87uuPyQoTtcGVPJwOCS3ag5iB+Y1oljglwUVoaKQ==",
+      "integrity": "sha512-RIDi0ajCbHJhtLLU1YQ2UmpPY9JnPPYOGJ87jsmVOFJKs2+Mw5hVtELrleuPwZkf/bLUemAzH+HycoV/nHd6zQ==",
       "dependencies": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
@@ -888,7 +904,7 @@
         "cross-env": "^10.1.0",
         "grunt": "^1.6.2",
         "grunt-cli": "^1.5.0",
-        "magic-string": "^0.30.10",
+        "magic-string": "^1.4.5",
         "rollup": "^4.27.3",
         "rollup-plugin-cleanup": "^3.2.1",
         "ts-mocha": "^11.1.0",
@@ -3006,11 +3022,11 @@
       "integrity": "sha512-zTU3DaZaF3Rt9rhN3uBMGQD3dD2/vFQqnvZCDv4dl5iOzq2IZQqTxu90r4E5J+nP70J3ilqVCrbho2eWaeW8Ow=="
     },
     "node_modules/magic-string": {
-      "version": "0.30.21",
-      "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz",
-      "integrity": "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==",
+      "version": "1.5.1",
+      "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-1.5.1.tgz",
+      "integrity": "sha512-moag5MKy0yEu7j9XCuhob2sKCCnflNEAS3hIDi1Pra8zmU+V+A2rLXYzIvibdYWyAXW6ZPhYBMcgGsweR+uEWA==",
       "dependencies": {
-        "@jridgewell/sourcemap-codec": "^1.5.5"
+        "@jridgewell/sourcemap-codec": "^1.6.0"
       }
     },
     "node_modules/make-dir": {
@@ -5051,6 +5067,16 @@
         "is-reference": "1.2.1",
         "magic-string": "^0.30.3",
         "picomatch": "^4.0.4"
+      },
+      "dependencies": {
+        "magic-string": {
+          "version": "0.30.21",
+          "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz",
+          "integrity": "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==",
+          "requires": {
+            "@jridgewell/sourcemap-codec": "^1.5.5"
+          }
+        }
       }
     },
     "@rollup/plugin-json": {
@@ -5081,6 +5107,16 @@
         "@rollup/pluginutils": "^5.6.0",
         "estree-walker": "^2.0.2",
         "magic-string": "^0.30.3"
+      },
+      "dependencies": {
+        "magic-string": {
+          "version": "0.30.21",
+          "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz",
+          "integrity": "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==",
+          "requires": {
+            "@jridgewell/sourcemap-codec": "^1.5.5"
+          }
+        }
       }
     },
     "@rollup/pluginutils": {
@@ -5327,7 +5363,7 @@
     },
     "@rush-temp/rollup-pre-proc": {
       "version": "file:projects\\rollup-pre-proc.tgz",
-      "integrity": "sha512-Y7E29ZWwfEBKkHiTcaiapoOHVtKyaH0RjaT1WSpQabV8lI87uuPyQoTtcGVPJwOCS3ag5iB+Y1oljglwUVoaKQ==",
+      "integrity": "sha512-RIDi0ajCbHJhtLLU1YQ2UmpPY9JnPPYOGJ87jsmVOFJKs2+Mw5hVtELrleuPwZkf/bLUemAzH+HycoV/nHd6zQ==",
       "requires": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
@@ -5341,7 +5377,7 @@
         "cross-env": "^10.1.0",
         "grunt": "^1.6.2",
         "grunt-cli": "^1.5.0",
-        "magic-string": "^0.30.10",
+        "magic-string": "^1.4.5",
         "rollup": "^4.27.3",
         "rollup-plugin-cleanup": "^3.2.1",
         "ts-mocha": "^11.1.0",
@@ -6918,11 +6954,11 @@
       "integrity": "sha512-zTU3DaZaF3Rt9rhN3uBMGQD3dD2/vFQqnvZCDv4dl5iOzq2IZQqTxu90r4E5J+nP70J3ilqVCrbho2eWaeW8Ow=="
     },
     "magic-string": {
-      "version": "0.30.21",
-      "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz",
-      "integrity": "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==",
+      "version": "1.5.1",
+      "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-1.5.1.tgz",
+      "integrity": "sha512-moag5MKy0yEu7j9XCuhob2sKCCnflNEAS3hIDi1Pra8zmU+V+A2rLXYzIvibdYWyAXW6ZPhYBMcgGsweR+uEWA==",
       "requires": {
-        "@jridgewell/sourcemap-codec": "^1.5.5"
+        "@jridgewell/sourcemap-codec": "^1.6.0"
       }
     },
     "make-dir": {
