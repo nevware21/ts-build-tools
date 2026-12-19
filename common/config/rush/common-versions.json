@@ -1,6 +1,11 @@
 {
   "$schema": "https://developer.microsoft.com/json-schemas/rush/v5/common-versions.schema.json",
   "preferredVersions": {
-    "@types/node": "~24.1.0"
+    "@types/node": "~24.1.0",
+
+    // Keeps the shared rollup in common/temp/node_modules on rollup 4, which supports Node.js 18. The `rollup`
+    // command of each project runs it (through the shared node_modules/.bin), and the @rollup/plugin-* packages
+    // would otherwise put rollup 5 there, which needs Node.js 22.22 or later
+    "rollup": "^4.27.3"
   }
 }

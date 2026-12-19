@@ -21,7 +21,9 @@ a single common source file, or to enable exposing debug hooks only during a deb
 Directives may be nested, so multiple states may be evaluated to true or false and cause the different
 flow of control to be used.
 
-Each directive conforms to the following regex `^(\s*)\/\/\s?#\s*((?:ifdef|ifndef|if|elif|else|endif|define|undef)\b.*)$`,
+Each directive conforms to the following regex `^(\s*)\/\/\s?#\s*((?:(?:ifdef|ifndef|if|elif|else|endif|define|undef)\b|(?:ifn?def|endif)\w).*)$`
+(the second alternative matches a misspelled `#ifdef`, `#ifndef` or `#endif` directly followed by a word, such as
+`//#ifdefDEBUG`, as described below),
 where all directives must be preceded by only whitespace and are included in standard single line comment, there may be
 at most one whitespace character (such as a space) between the `//` and the `#`, and any whitespace between the `#` and
 the directive.
@@ -41,17 +43,42 @@ Any = ? any character except newline ?;
 
 The name or expression of a directive follows it after any whitespace (such as a space or a tab), or in
 parentheses (such as `//#ifdef(DEBUG)`). An `#if` / `#elif` expression may also follow it directly when it
-starts with a character that cannot be part of a name, that is other than an ASCII letter, a digit, `_` or `$`
-and not a character outside ASCII (such as `//#if!DEBUG`, which is `//#if !DEBUG`; `//#if$X` is reported as
-an unknown directive). The
+starts with a character that cannot be part of a name, that is other than an ASCII letter, a digit, `_`, `$` or
+a character outside ASCII, and other than `:` (such as `//#if!DEBUG`, which is `//#if !DEBUG`; `//#if$X` and
+`//#if:why DEBUG` are reported as unknown directives, as described below). The
 `#define`, `#ifdef`, `#ifndef` and `#undef` name and the `#if` / `#elif` expression may be followed by a `//`
 comment, and a `//` comment directly after the keyword ends it too (so `//#ifdef// TODO` is an `#ifdef` without
 a name). The `#else` and `#endif` directives may only be followed by a
 `//` comment (such as `//#endif // DEBUG`): a line with other text after them (such as `//#endif DEBUG`) is
-reported as an unknown directive and does not end the block.
+reported as an unknown directive and does not end the block (except that an `#endif` followed by other text ends
+the block of a misspelled `#if`, `#ifdef` or `#ifndef`, as described below).
 
-Other comments that start with `//#` or `// #` followed by a word are not directives and are processed like any
-other line; except for `#region`, `#endregion`, `# sourceMappingURL=`, `# sourceURL=`, `# debugId=`,
+A misspelled `#if`, `#ifdef` or `#ifndef` (such as `//#ifdef!DEBUG`, `//#ifdefDEBUG`, `//#ifndef-X` or `//#if$X`,
+but not the `//#ifdef:<comment>` form described below) is also reported as an unknown directive, and still starts a
+block, so its `#endif` does not end the enclosing block. As its condition is not known, its lines (also those of its
+`#elif` and `#else` branches) are included or excluded with the enclosing block, as if the misspelled directive and
+its `#elif`, `#else` and `#endif` lines were not there; the expression of its `#elif` is still checked, but not
+evaluated, and a second `#else`, or an `#elif` after its `#else`, is still reported. Its block is ended by an
+`#endif`, or by an `#endif` followed by other text (such as `//#endif DEBUG` or `//#endifDEBUG`, which are still
+reported). As any word directly after `#ifdef` or `#ifndef` makes it a misspelled directive, a comment such as
+`//#ifdefs are below` also starts a block, so the `#elif`, `#else` and `#endif` that follow it belong to that block,
+rather than to the enclosing one. An `#if` directly followed by an ASCII letter, a digit or `_` (other than `#ifdef`
+and `#ifndef`, such as `//#ifDEBUG` or `//#iffy`) is not a directive at all, but one of the other comments described
+below.
+
+The `//#<Directive>:<Comment>` form of version 0.1.5 (such as `//#ifdef:debug only` ... `//#endif:debug only`),
+which its README documented but which was never implemented, is reported as an unknown directive on each of its
+lines and otherwise ignored, as in 0.1.5: an `#if:`, `#ifdef:` or `#ifndef:` line does not start a block, and an
+`#elif:`, `#else:` or `#endif:` line does not change the block (except that an `#endif:` line ends the block of a
+misspelled `#if`, `#ifdef` or `#ifndef`, as described above). Its grammar also allowed the comment after the name
+or expression (such as `//#ifdef DEBUG:why`), where the `:` and the comment are part of the name or expression, as
+in 0.1.5. A name with a `:` is now reported as an invalid name, and still used (so `//#ifdef DEBUG:why` checks
+the name `DEBUG:why`, and its block is excluded even when `DEBUG` is defined, and `//#define DEBUG:why` defines
+`DEBUG:why`), and an `#if` or `#elif` expression such as `DEBUG:why` is not valid JavaScript, so it is an error.
+
+Other comments that start with `//#` or `// #` followed by a word are not directives (except for a word that starts
+with `ifdef`, `ifndef` or `endif`, such as `//#ifdefDEBUG` or `//#endifDEBUG`, which is a misspelled directive) and
+are processed like any other line; except for `#region`, `#endregion`, `# sourceMappingURL=`, `# sourceURL=`, `# debugId=`,
 `# allFunctionsCalledOnLoad` and annotations such as `#__PURE__`, they are reported as `Unknown/Unsupported directive [...]` because they are most
 likely a misspelled directive (such as `//#endfi`).
 
@@ -134,7 +161,9 @@ current file (which is reported).
 
 This directive may be used during the evaluation of `#ifdef`, `#ifndef` or `#if` and will apply to the
 most recent instance, it is only included when none of the previous `#if`, `#ifdef`, `#ifndef` or `#elif`
-branches were included. If placed after an `#endif` then it will apply to the previous outer evaluation.
+branches were included (except in the chain of a misspelled `#if`, `#ifdef` or `#ifndef`, whose branches are
+included or excluded with the enclosing block, as described in [Directives](#directives)). If placed after an
+`#endif` then it will apply to the previous outer evaluation.
 
 ```ts
 //#ifdef SOME_DEF
@@ -157,7 +186,8 @@ console.log("not value 2");
 
 This directive is only evaluated if none of the preceding `#if`, `#ifdef`, `#ifndef` or `#elif` branches
 were included, at which point the Expression is evaluated. At most one branch of an `#if` / `#elif` / `#else`
-chain is included.
+chain is included (except in the chain of a misspelled `#if`, `#ifdef` or `#ifndef`, whose `#elif` is not
+evaluated, and whose branches are all included or excluded with the enclosing block, as described in [Directives](#directives)).
 
 ```ts
 //#ifdef VALUE1
@@ -252,10 +282,12 @@ Problems are reported with the file and line, as `<file>:<line>: <message>`.
 
 An `#if` or `#elif` expression that is not valid JavaScript, or that is missing (such as a bare `//#if`), is an
 error, also inside an excluded block, for an `#elif` that is not evaluated because an earlier branch was
-included, and for an `#elif` without a matching `#if`.
+included (or because it belongs to the chain of a misspelled `#if`, `#ifdef` or `#ifndef`), and for an `#elif`
+without a matching `#if`.
 This includes a comment such as `// # if you need this`, which is an `#if` directive. An expression that assigns
 to or deletes a name, or changes `this`, when it is evaluated (such as `//#if DEBUG = 1`) is an error too: an
-`#if` is evaluated also inside an excluded block, and an `#elif` only when no earlier branch was included. The
+`#if` is evaluated also inside an excluded block, and an `#elif` only when no earlier branch was included (and
+never in the chain of a misspelled `#if`, `#ifdef` or `#ifndef`). The
 processing stops without updating that file and the command exits with a non-zero exit code: the files
 processed before it have already been updated and the remaining files are not processed, so run the command
 again once the expression is fixed (or run `ts-preproc-restore` to restore the files).
@@ -268,10 +300,12 @@ The following are reported as warnings, and the processing continues:
 - An `#if`, `#ifdef` or `#ifndef` block (or its `#elif` or `#else` branch) that is not closed by an `#endif`, so it
   applies to the rest of the file. It is reported at the line of the directive that is not closed (such as
   `#else is not closed by an #endif`).
-- An `#ifdef`, `#ifndef` or `#undef` without a name, or with a name that contains spaces or parentheses
-  other than around it (such as `//#ifdef (A)(B)`, which checks the name `(A)(B)`), and a `#define` without
-  a name (such as a bare `//#define`, or `//#define // comment`) or with a name that contains parentheses
-  (such as `//#define NAME(arg)`), which defines nothing.
+- An `#ifdef`, `#ifndef` or `#undef` without a name, or with a name that contains spaces, parentheses
+  other than around it (such as `//#ifdef (A)(B)`, which checks the name `(A)(B)`) or a `:` (such as
+  `//#ifdef DEBUG:why`, which checks the name `DEBUG:why`), and a `#define` without a name (such as a bare
+  `//#define`, or `//#define // comment`) or with a name that contains parentheses (such as
+  `//#define NAME(arg)`), which defines nothing, or a `:` (such as `//#define DEBUG:why`, which defines
+  `DEBUG:why`).
 
 The CLI also reports the following (beginning with `!!!`), and the processing continues:
 
@@ -413,7 +447,8 @@ other tools (such as [`@nevware21/rollup-pre-proc`](https://github.com/nevware21
   should then be discarded.
 - `isDirective(line)` returns `true` when a line is a directive line, that is a `//` comment that starts
   with one of the directives (as described in [Directives](#directives)), also one that `convertFile`
-  reports as an unknown directive because of the text after the keyword (such as `//#endif DEBUG`).
+  reports as an unknown directive because of the text after the keyword (such as `//#endif DEBUG`,
+  `//#ifdefDEBUG` or `//#endifDEBUG`).
 
 It also exports the functions the CLI uses to read a configuration file:
 

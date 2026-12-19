@@ -10,10 +10,12 @@ import { arrIndexOf, strIndexOf, strSubstring, strTrim } from "@nevware21/ts-uti
 
 /**
  * Matches a directive line: optional indentation, `//`, at most one space, `#`, then one of the
- * supported directive keywords. Other `//#` comments (such as `// #region` or `//# sourceMappingURL=`)
- * and the `//#:` comment-out markers are not directives.
+ * supported directive keywords, or `ifdef`, `ifndef` or `endif` directly followed by an ASCII letter,
+ * a digit or `_` (a misspelled `#ifdef` or `#ifndef`, such as `//#ifdefDEBUG`, which starts a block,
+ * and the `//#endifDEBUG` that may end it, see processDirective). Other `//#` comments (such as
+ * `// #region` or `//# sourceMappingURL=`) and the `//#:` comment-out markers are not directives.
  */
-const DIRECTIVE_REGEX = /^(\s*)\/\/\s?#\s*((?:ifdef|ifndef|if|elif|else|endif|define|undef)\b.*)$/;
+const DIRECTIVE_REGEX = /^(\s*)\/\/\s?#\s*((?:(?:ifdef|ifndef|if|elif|else|endif|define|undef)\b|(?:ifn?def|endif)\w).*)$/;
 
 /**
  * Matches any comment that looks like a directive: `//`, at most one space, `#`, then a word.
@@ -67,9 +69,11 @@ export function parseDirective(line: string): IDirective | null {
 /**
  * Returns `true` when the line is a ts-preproc directive line, that is a `//` comment that starts
  * with `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif`, `#define` or `#undef` (at the end
- * of the line, or followed by any character other than an ASCII letter, a digit or `_`). This
- * includes a line that `convertFile` reports as an unknown directive because of the text after the
- * keyword (such as `//#endif DEBUG` or `//#if$X`).
+ * of the line, or followed by any character other than an ASCII letter, a digit or `_`), or with
+ * `#ifdef`, `#ifndef` or `#endif` followed by an ASCII letter, a digit or `_` (such as a misspelled
+ * `//#ifdefDEBUG` and its `//#endifDEBUG`). This includes a line that `convertFile` reports as an
+ * unknown directive because of the text after the keyword (such as `//#endif DEBUG`, `//#if$X` or
+ * `//#ifdefDEBUG`).
  * @param line - The line to check, without its line ending.
  */
 export function isDirective(line: string): boolean {

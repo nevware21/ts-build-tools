@@ -115,6 +115,27 @@ describe("processFile", function () {
         expect(updated.length).equals(2);
     });
 
+    it("finds a directive on the first line of a file that has a UTF-8 byte order mark but is not valid UTF-8", () => {
+        // A UTF-8 byte order mark, then an "é" in Windows-1252
+        const bom = Buffer.from([ 0xEF, 0xBB, 0xBF ]);
+        const content = Buffer.concat([
+            bom, Buffer.from("//#ifdef DEBUG\nlog(\"caf"), Buffer.from([ 0xE9 ]), Buffer.from("\");\n//#endif\n")
+        ]);
+        const file = path.join(dir, "latin1-bom.ts");
+        fs.writeFileSync(file, content);
+        processFile({ defs: {} }, false, file);
+
+        const prefix = "//#ifdef DEBUG\n";
+        expect(fs.readFileSync(file).toString("hex")).equals(Buffer.concat([
+            bom, Buffer.from(prefix + "//#:(!DEBUG) "), content.slice(bom.length + prefix.length)
+        ]).toString("hex"));
+        expect(errors).to.deep.equal([]);
+
+        processFile({ defs: {} }, true, file);
+        expect(fs.readFileSync(file).toString("hex")).equals(content.toString("hex"));
+        expect(updated.length).equals(2);
+    });
+
     it("processes a file that contains the replacement character or a byte order mark as UTF-8", () => {
         const content = "\uFEFF//#ifdef \u00C9TAT\nlog(\"\uFFFD \u00E9 \u{1F600}\");\n//#endif\n";
         const file = writeFile("utf8.ts", content);
