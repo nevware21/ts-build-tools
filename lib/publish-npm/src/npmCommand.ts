@@ -7,7 +7,7 @@
  */
 
 import * as path from "path";
-import { isString } from "@nevware21/ts-utils";
+import { isString, strReplace, strSplit } from "@nevware21/ts-utils";
 import { INpmPublishArgs } from "./interfaces/INpmPublishArgs";
 
 /**
@@ -24,7 +24,7 @@ export function isStageSupported(npmVersion: string): boolean {
         return false;
     }
 
-    const minParts = MIN_STAGE_NPM_VERSION.split(".");
+    const minParts = strSplit(MIN_STAGE_NPM_VERSION, ".");
     const major = +parts[1] - +minParts[0];
 
     return major > 0 || (major === 0 && +parts[2] >= +minParts[1]);
@@ -44,7 +44,7 @@ export function isValidTag(tag: any): boolean {
  * @param packageFile - The path of the package (.tgz) file, relative to the current folder or absolute
  */
 export function getNpmCommand(theArgs: INpmPublishArgs, packageFile: string): string {
-    let packageSpec = packageFile.replace(/\\/g, "/");
+    let packageSpec = strReplace(packageFile, /\\/g, "/");
     if (!path.isAbsolute(packageFile) && !/^\.\.?\//.test(packageSpec)) {
         // npm requires the "./" for a relative path, as "folder/name" can also be a GitHub repo
         packageSpec = "./" + packageSpec;

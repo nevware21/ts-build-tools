@@ -9,6 +9,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { globbySync, isDynamicPattern } from "globby";
+import { arrForEach, strReplace, strSubstring, throwError } from "@nevware21/ts-utils";
 import { processFile } from "./processFile";
 import { IPreProcArgs } from "./interfaces/IPreArgs";
 
@@ -34,13 +35,13 @@ export function processGroup(theArgs: IPreProcArgs, sourceRoot: string) {
         // "Program Files (x86)") are not matched as a pattern
         files = globbySync("**/*.ts", { cwd: sourceRoot, absolute: true });
     } else if (fs.existsSync(sourceRoot)) {
-        throw new Error("!!! The group folder [" + sourceRoot + "] is not a folder");
+        throwError("!!! The group folder [" + sourceRoot + "] is not a folder");
     } else {
         // Otherwise, as in earlier versions, the group folder may be a glob pattern (such as
         // "./lib/*" or "../tools/*"). It is matched from the repo root (passed as the cwd), so the
         // characters of the path of the repo root are not matched as a pattern either
         let repoRoot = path.resolve(theArgs.repoRoot);
-        let pattern = path.relative(repoRoot, sourceRoot).replace(/\\/g, "/");
+        let pattern = strReplace(path.relative(repoRoot, sourceRoot), /\\/g, "/");
 
         // A group folder with a drive letter (such as "C:/lib" or "C:lib") is appended to the repo
         // root, so it is not found, as in earlier versions: path.relative returns it with the drive
@@ -55,12 +56,12 @@ export function processGroup(theArgs: IPreProcArgs, sourceRoot: string) {
         files = isPattern ? globbySync((hasBang ? "\\" : "") + pattern + "/**/*.ts", { cwd: repoRoot, absolute: true }) : [];
         if (!files.length) {
             console.error("!!! Unable to locate the group folder [" + sourceRoot + "]" +
-                (isPattern && isDynamicPattern(hasBang ? pattern.substring(1) : pattern) ?
+                (isPattern && isDynamicPattern(hasBang ? strSubstring(pattern, 1) : pattern) ?
                     " (as a glob pattern, it matches no folders with .ts files)" : ""));
         }
     }
 
-    files.map((inputFile) => {
+    arrForEach(files, (inputFile) => {
         console.debug("   - " + inputFile);
         processFile(theArgs.globalContext, theArgs.restoreOnly, inputFile);
     });

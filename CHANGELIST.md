@@ -71,7 +71,8 @@
   - The `@nevware21/publish-npm` README now describes the command line and staged publishing.
   - The `@nevware21/ts-preproc` type declarations now include the documentation comments.
 - [Dependencies]
-  - `@nevware21/ts-preproc` no longer installs `@nevware21/ts-utils`, which was already bundled into its builds (it is now a devDependency, `0.20.1` or later).
+  - `@nevware21/ts-preproc` no longer installs `@nevware21/ts-utils`, which was already bundled into its builds (it is now a devDependency, `0.21.0` or later).
+  - Updated the bundled `@nevware21/ts-utils` to `0.21.0`, in the builds of `@nevware21/ts-preproc` and the CLI scripts of `@nevware21/coverage-tools` and `@nevware21/publish-npm`.
   - `@nevware21/ts-preproc` no longer installs `globby`: it is now a devDependency, bundled into the `ts-preproc` and `ts-preproc-restore` CLI scripts only.
   - `@nevware21/coverage-tools` no longer installs `globby`, which was already bundled into its CLI script (it is now a devDependency).
 

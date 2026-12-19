@@ -6,11 +6,13 @@
  * Licensed under the MIT license.
  */
 
+import { throwError } from "@nevware21/ts-utils";
+
 /**
  * @internal
  * The loadCli of the ES module builds (see rollup.config.js), which cannot load the CommonJS CLI
  * bundle: it does not refer to it, so bundlers of these builds do not include it.
  */
 export function loadCli(): (cwd: string, cmdArgs: string[]) => void {
-    throw new Error("!!! preProcess is only supported by the CommonJS builds of @nevware21/ts-preproc");
+    throwError("!!! preProcess is only supported by the CommonJS builds of @nevware21/ts-preproc");
 }
