@@ -10,6 +10,31 @@ import { expect } from "@nevware21/tripwire";
 import { buildContext, cleanCode, getModuleStarts, processSource } from "../../src/processSource";
 import { captureErrors, createTempDir, decodeMappings, findPosition, originalPosition, removeTempDir, sourcePosition, writeConfig } from "./testUtils";
 
+/**
+ * Two misspelled #ifdef directives inside an #ifdef block, which start blocks whose lines are included or excluded
+ * as those of the enclosing block are: `// #ifdef!TRACE`, with #elif and #else branches, and `// #ifdefLOG`, which
+ * has no space before the name and is closed by `// #endifLOG`. Then a pair of the `//#<Directive>:<Comment>` form
+ * of the ts-preproc 0.1.5 README, which is reported and ignored
+ */
+const MISSPELLED_CODE =
+    "// #ifdef DEBUG\n" +
+    "// #ifdef!TRACE\n" +
+    "trace();\n" +
+    "// #elif VERBOSE\n" +
+    "verbose();\n" +
+    "// #else\n" +
+    "noTrace();\n" +
+    "// #endif\n" +
+    "// #ifdefLOG\n" +
+    "debugLog();\n" +
+    "// #endifLOG\n" +
+    "debugOnly();\n" +
+    "// #endif\n" +
+    "// #ifdef:debug only\n" +
+    "log();\n" +
+    "// #endif:debug only\n" +
+    "always();\n";
+
 // ---------------------------------------------------------------------------
 // buildContext
 // ---------------------------------------------------------------------------
@@ -419,6 +444,37 @@ describe("processSource - comment-out mode", () => {
         ]);
     });
 
+    it("comments out the lines of a misspelled #ifdef block only when the enclosing block is excluded", () => {
+        const { result, errors } = captureErrors(() => processSource(MISSPELLED_CODE, { definitions: {} }));
+        expect(result.code).equals(
+            "// #ifdef DEBUG\n" +
+            "// #ifdef!TRACE\n" +
+            "//#:(!DEBUG) trace();\n" +
+            "// #elif VERBOSE\n" +
+            "//#:(!DEBUG) verbose();\n" +
+            "// #else\n" +
+            "//#:(!DEBUG) noTrace();\n" +
+            "// #endif\n" +
+            "// #ifdefLOG\n" +
+            "//#:(!DEBUG) debugLog();\n" +
+            "// #endifLOG\n" +
+            "//#:(!DEBUG) debugOnly();\n" +
+            "// #endif\n" +
+            "// #ifdef:debug only\n" +
+            "log();\n" +
+            "// #endif:debug only\n" +
+            "always();\n");
+        expect(errors).to.deep.equal([
+            "Unknown/Unsupported directive [ifdef!TRACE] (line 2)",
+            "Unknown/Unsupported directive [ifdefLOG] (line 9)",
+            "Unknown/Unsupported directive [endifLOG] (line 11)",
+            "Unknown/Unsupported directive [ifdef:debug only] (line 14)",
+            "Unknown/Unsupported directive [endif:debug only] (line 16)"
+        ]);
+
+        expect(captureErrors(() => processSource(MISSPELLED_CODE, { definitions: { DEBUG: true } })).result).equals(null);
+    });
+
     it("throws an error with the line number for an invalid #if expression", () => {
         let err: any = null;
         try {
@@ -518,6 +574,32 @@ describe("processSource - remove mode (removeExcluded: true)", () => {
 
     it("returns null when there are no directives", () => {
         expect(processSource("const x = 1;\n", { definitions: {}, removeExcluded: true })).equals(null);
+    });
+
+    it("removes the lines of a misspelled #ifdef block only when the enclosing block is excluded, and the misspelled directive lines", () => {
+        const excluded = captureErrors(() => processSource(MISSPELLED_CODE, { definitions: {}, removeExcluded: true }, "/test/misspelled.ts")).result;
+        expect(excluded.code).equals(
+            "log();\n" +
+            "always();\n");
+
+        const included = captureErrors(() => processSource(MISSPELLED_CODE, { definitions: { DEBUG: true }, removeExcluded: true }, "/test/misspelled.ts")).result;
+        expect(included.code).equals(
+            "trace();\n" +
+            "verbose();\n" +
+            "noTrace();\n" +
+            "debugLog();\n" +
+            "debugOnly();\n" +
+            "log();\n" +
+            "always();\n");
+
+        // The lines that are kept map back to their original positions, after the removed misspelled
+        // directive lines
+        [ "log();", "always();" ].forEach((text) => {
+            expect(originalPosition(excluded.map, findPosition(excluded.code, text)), text).to.deep.equal(sourcePosition(0, MISSPELLED_CODE, text));
+        });
+        [ "trace();", "verbose();", "noTrace();", "debugLog();", "debugOnly();", "log();", "always();" ].forEach((text) => {
+            expect(originalPosition(included.map, findPosition(included.code, text)), text).to.deep.equal(sourcePosition(0, MISSPELLED_CODE, text));
+        });
     });
 
     it("keeps the included branch of an else", () => {

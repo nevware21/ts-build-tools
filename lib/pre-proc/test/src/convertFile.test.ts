@@ -170,6 +170,55 @@ describe("convertFile - ifdef / ifndef", () => {
         ]);
     });
 
+    it("reports a name that contains a : (such as the #ifdef DEBUG:why form of the 0.1.5 README), unlike 0.1.5, and still uses it, as 0.1.5 did", () => {
+        const code =
+            "//#ifdef DEBUG:why\n" +
+            "a();\n" +
+            "//#endif\n" +
+            "//#ifndef DEBUG:why\n" +
+            "b();\n" +
+            "//#endif\n" +
+            "//#define X:y\n" +
+            "//#ifdef (X:y)\n" +
+            "c();\n" +
+            "//#endif\n" +
+            "//#undef DEBUG:why\n" +
+            "//#ifdef DEBUG\n" +
+            "d();\n" +
+            "//#endif\n" +
+            "//#define V a:b\n" +
+            "//#if V === \"a:b\" ? true : false\n" +
+            "e();\n" +
+            "//#endif\n";
+
+        // DEBUG:why is not defined, X:y is, and #undef DEBUG:why does not remove DEBUG; a : in a value or an
+        // expression is not reported
+        const { result, problems } = preProcReport(code, { DEBUG: true });
+        expect(result).equals(code.replace("a();", "//#:(!DEBUG:why) a();"));
+        expect(problems).to.deep.equal([
+            "1: Invalid name [DEBUG:why] for #ifdef",
+            "4: Invalid name [DEBUG:why] for #ifndef",
+            "7: Invalid name [X:y] for #define",
+            "8: Invalid name [(X:y)] for #ifdef",
+            "11: Invalid name [DEBUG:why] for #undef"
+        ]);
+        expect(undefSrc(result)).equals(code);
+
+        // Also reported inside an excluded block
+        expect(preProcReport("//#ifdef A\n//#define X:y\n//#undef X:y\n//#endif\n").problems).to.deep.equal([
+            "2: Invalid name [X:y] for #define",
+            "3: Invalid name [X:y] for #undef"
+        ]);
+
+        // A : only in the // comment after the name is not part of the name, so it is not reported
+        expect(preProcReport("//#ifdef DEBUG // TODO: x\n//#endif\n//#ifndef(Y)// c:d\n//#endif\n//#undef DEBUG // note: y\n//#define X // a:b\n").problems).to.deep.equal([]);
+
+        // As an #if expression, it is not valid JavaScript
+        const err = preProcError("//#if DEBUG:why\na();\n//#endif\n", { DEBUG: true });
+        expect(err.message).contains("Invalid #if expression [DEBUG:why]");
+        expect(err.line).equals(1);
+    });
+
     it("reports a directive without a name as an empty name, and still opens the block", () => {
         const { result, problems } = preProcReport("//#ifdef\na();\n//#endif\n//#ifndef\nb();\n//#endif\n//#undef\n");
         expect(result).equals("//#ifdef\n//#:(!) a();\n//#endif\n//#ifndef\nb();\n//#endif\n//#undef\n");
@@ -220,7 +269,8 @@ describe("convertFile - ifdef / ifndef", () => {
     });
 
     it("ends the keyword at a // comment without a space before it, opening a block for an empty name", () => {
-        // Rather than an unknown directive, whose #endif would end the enclosing block
+        // An #ifdef or #ifndef with an empty name (reported as an invalid name), rather than a misspelled one
+        // (reported as an unknown directive)
         const { result, problems } = preProcReport(
             "//#ifdef NOPE\n//#ifdef// TODO\na();\n//#endif\nb();\n//#endif\nc();\n//#ifndef//\nd();\n//#endif\n");
         expect(result).equals(
@@ -631,8 +681,10 @@ describe("convertFile - non directive comments", () => {
     it("reports unsupported directives", () => {
         // A bare #if or #elif is an invalid expression (see "convertFile - #if expressions")
         // (and so is one followed by a character such as "!" or ";", but not by one that can be part of a
-        // name, such as "$" or "é"), and a bare #define has no name
-        expect(preProcReport("//#if A\n//#endif\n//#undef(A)\n//#ifdef-A\n//#define!A\n//#undef;A\n//#endif A\n//#else-\n//#iff A\n//#elifA\n//#if_A\n//#if$A\n//#ifé\n//#elifµ\n", { A: true }).problems).to.deep.equal([
+        // name, such as "$" or "é", or by ":"), and a bare #define has no name. A misspelled #if, #ifdef or
+        // #ifndef still starts a block, which an #endif followed by other text ends (line 7 ends the block of
+        // line 4, while those of lines 12 and 13 are not closed, and line 15 does not start one)
+        expect(preProcReport("//#if A\n//#endif\n//#undef(A)\n//#ifdef-A\n//#define!A\n//#undef;A\n//#endif A\n//#else-\n//#iff A\n//#elifA\n//#if_A\n//#if$A\n//#ifé\n//#elifµ\n//#if:A\n", { A: true }).problems).to.deep.equal([
             "4: Unknown/Unsupported directive [ifdef-A]",
             "5: Unknown/Unsupported directive [define!A]",
             "6: Unknown/Unsupported directive [undef;A]",
@@ -643,8 +695,388 @@ describe("convertFile - non directive comments", () => {
             "11: Unknown/Unsupported directive [if_A]",
             "12: Unknown/Unsupported directive [if$A]",
             "13: Unknown/Unsupported directive [ifé]",
-            "14: Unknown/Unsupported directive [elifµ]"
+            "14: Unknown/Unsupported directive [elifµ]",
+            "15: Unknown/Unsupported directive [if:A]",
+            "12: #if is not closed by an #endif",
+            "13: #if is not closed by an #endif"
         ]);
+    });
+
+    it("includes or excludes the block of a misspelled #if, #ifdef or #ifndef with the enclosing block, so its #endif does not end the enclosing block", () => {
+        const code =
+            "//#ifdef DEBUG\n" +
+            "//#ifdef!TRACE\n" +
+            "trace();\n" +
+            "//#else\n" +
+            "noTrace();\n" +
+            "//#endif\n" +
+            "//#ifdefTRACE\n" +
+            "trace2();\n" +
+            "//#endif\n" +
+            "debugOnly();\n" +
+            "//#endif\n" +
+            "//#ifndef-A\n" +
+            "a();\n" +
+            "//#else\n" +
+            "notA();\n" +
+            "//#endif\n" +
+            "//#if$X\n" +
+            "x();\n" +
+            "//#elif false\n" +
+            "y();\n" +
+            "//#endif\n" +
+            "always();\n";
+
+        // DEBUG is not defined: the misspelled blocks inside its block are excluded with it, and the others are
+        // included
+        const { result, problems } = preProcReport(code);
+        expect(result).equals(
+            "//#ifdef DEBUG\n" +
+            "//#ifdef!TRACE\n" +
+            "//#:(!DEBUG) trace();\n" +
+            "//#else\n" +
+            "//#:(!DEBUG) noTrace();\n" +
+            "//#endif\n" +
+            "//#ifdefTRACE\n" +
+            "//#:(!DEBUG) trace2();\n" +
+            "//#endif\n" +
+            "//#:(!DEBUG) debugOnly();\n" +
+            "//#endif\n" +
+            "//#ifndef-A\n" +
+            "a();\n" +
+            "//#else\n" +
+            "notA();\n" +
+            "//#endif\n" +
+            "//#if$X\n" +
+            "x();\n" +
+            "//#elif false\n" +
+            "y();\n" +
+            "//#endif\n" +
+            "always();\n");
+        expect(problems).to.deep.equal([
+            "2: Unknown/Unsupported directive [ifdef!TRACE]",
+            "7: Unknown/Unsupported directive [ifdefTRACE]",
+            "12: Unknown/Unsupported directive [ifndef-A]",
+            "17: Unknown/Unsupported directive [if$X]"
+        ]);
+
+        // And the lines are restored
+        expect(undefSrc(result)).equals(code);
+
+        // DEBUG is defined: every line is included
+        expect(preProcReport(code, { DEBUG: true }).result).equals(code);
+    });
+
+    it("ignores the //#<Directive>:<Comment> form of the 0.1.5 README, as 0.1.5 did, also inside another block", () => {
+        const code =
+            "//#ifdef:debug only\n" +
+            "log();\n" +
+            "//#endif:debug only\n" +
+            "//#if:why DEBUG\n" +
+            "a();\n" +
+            "//#elif:other\n" +
+            "b();\n" +
+            "//#else:otherwise\n" +
+            "c();\n" +
+            "//#endif:done\n" +
+            "//#ifdef DEBUG\n" +
+            "//#ifndef:not traced\n" +
+            "d();\n" +
+            "//#endif:not traced\n" +
+            "debugOnly();\n" +
+            "//#endif\n" +
+            "always();\n";
+
+        const { result, problems } = preProcReport(code);
+        expect(result).equals(code.replace("d();", "//#:(!DEBUG) d();").replace("debugOnly();", "//#:(!DEBUG) debugOnly();"));
+        expect(problems).to.deep.equal([
+            "1: Unknown/Unsupported directive [ifdef:debug only]",
+            "3: Unknown/Unsupported directive [endif:debug only]",
+            "4: Unknown/Unsupported directive [if:why DEBUG]",
+            "6: Unknown/Unsupported directive [elif:other]",
+            "8: Unknown/Unsupported directive [else:otherwise]",
+            "10: Unknown/Unsupported directive [endif:done]",
+            "12: Unknown/Unsupported directive [ifndef:not traced]",
+            "14: Unknown/Unsupported directive [endif:not traced]"
+        ]);
+
+        expect(preProcReport(code, { DEBUG: true }).result).equals(code);
+
+        // As the #ifdef:<comment> and #if:<comment> lines do not start a block, the #else and #endif after them
+        // are those of the enclosing block, also when they are not followed by an #endif:<comment>
+        const enclosingCode =
+            "//#ifdef DEBUG\n" +
+            "//#ifdef:x\n" +
+            "a();\n" +
+            "//#else\n" +
+            "b();\n" +
+            "//#endif:x\n" +
+            "//#endif\n" +
+            "//#ifdef A\n" +
+            "//#if:why A\n" +
+            "x();\n" +
+            "//#else\n" +
+            "y();\n" +
+            "//#endif\n" +
+            "after();\n";
+
+        const enclosing = preProcReport(enclosingCode);
+        expect(enclosing.result).equals(enclosingCode.replace("a();", "//#:(!DEBUG) a();").replace("x();", "//#:(!A) x();"));
+        expect(enclosing.problems).to.deep.equal([
+            "2: Unknown/Unsupported directive [ifdef:x]",
+            "6: Unknown/Unsupported directive [endif:x]",
+            "9: Unknown/Unsupported directive [if:why A]"
+        ]);
+        expect(undefSrc(enclosing.result)).equals(enclosingCode);
+
+        expect(preProcReport(enclosingCode, { DEBUG: true, A: true }).result).equals(enclosingCode.replace("b();", "//#:(!DEBUG) b();").replace("y();", "//#:(!A) y();"));
+    });
+
+    it("reports a misspelled #if, #ifdef or #ifndef that is not closed, and still checks the expression of its #elif", () => {
+        expect(preProcReport("//#ifndef-A\na();\n").problems).to.deep.equal([
+            "1: Unknown/Unsupported directive [ifndef-A]",
+            "1: #ifndef is not closed by an #endif"
+        ]);
+
+        expect(preProcReport("//#ifdef!A\na();\n").problems).to.deep.equal([
+            "1: Unknown/Unsupported directive [ifdef!A]",
+            "1: #ifdef is not closed by an #endif"
+        ]);
+
+        expect(preProcError("//#ifdef!A\na();\n//#elif A &&\nb();\n//#endif\n").line).equals(3);
+    });
+
+    it("does not evaluate the #elif of a misspelled #if, #ifdef or #ifndef", () => {
+        // An #elif that assigns to a name only fails when it is evaluated
+        const code = "//#ifdef!X\na();\n//#elif A = 1\nb();\n//#else\nc();\n//#endif\n";
+        const { result, problems } = preProcReport(code, { A: true });
+        expect(result).equals(code);
+        expect(problems).to.deep.equal([ "1: Unknown/Unsupported directive [ifdef!X]" ]);
+
+        expect(preProcError("//#if 0\na();\n//#elif A = 1\nb();\n//#endif\n", { A: true }).line).equals(3);
+    });
+
+    it("ends the block of a misspelled #ifdef or #ifndef without a space before the name (such as #ifdefDEBUG) at an #endif without one (such as #endifDEBUG), not the enclosing block", () => {
+        const code =
+            "//#ifdef A\n" +
+            "//#ifdefDEBUG\n" +
+            "x();\n" +
+            "//#endifDEBUG\n" +
+            "y();\n" +
+            "//#ifndef_X\n" +
+            "z();\n" +
+            "//#endif_X\n" +
+            "//#endif\n" +
+            "always();\n";
+
+        const { result, problems } = preProcReport(code);
+        expect(result).equals(code.replace(/^(x|y|z)\(\);$/gm, "//#:(!A) $&"));
+        expect(problems).to.deep.equal([
+            "2: Unknown/Unsupported directive [ifdefDEBUG]",
+            "4: Unknown/Unsupported directive [endifDEBUG]",
+            "6: Unknown/Unsupported directive [ifndef_X]",
+            "8: Unknown/Unsupported directive [endif_X]"
+        ]);
+        expect(undefSrc(result)).equals(code);
+
+        expect(preProcReport(code, { A: true }).result).equals(code);
+    });
+
+    it("ignores an #endif followed by other text in a block that is not the block of a misspelled #if, #ifdef or #ifndef", () => {
+        const code =
+            "//#ifdef A\n" +
+            "//#endif:a\n" +
+            "//#endifA\n" +
+            "a();\n" +
+            "//#endif\n" +
+            "//#ifdef!X\n" +
+            "//#ifdef B\n" +
+            "b();\n" +
+            "//#endif:b\n" +
+            "c();\n" +
+            "//#endif\n" +
+            "d();\n" +
+            "//#endif!X\n" +
+            "//#endif:extra\n" +
+            "always();\n";
+
+        // Lines 2 and 3 do not end the block of line 1, and line 9 does not end the block of line 7 (inside the
+        // misspelled block of line 6, which line 13 ends), and line 14 has no block to end
+        const { result, problems } = preProcReport(code);
+        expect(result).equals(code.replace("a();", "//#:(!A) a();").replace("b();", "//#:(!B) b();").replace("c();", "//#:(!B) c();"));
+        expect(problems).to.deep.equal([
+            "2: Unknown/Unsupported directive [endif:a]",
+            "3: Unknown/Unsupported directive [endifA]",
+            "6: Unknown/Unsupported directive [ifdef!X]",
+            "9: Unknown/Unsupported directive [endif:b]",
+            "13: Unknown/Unsupported directive [endif!X]",
+            "14: Unknown/Unsupported directive [endif:extra]"
+        ]);
+        expect(undefSrc(result)).equals(code);
+
+        expect(preProcReport(code, { A: true, B: true }).result).equals(code);
+    });
+
+    it("ends the block of a misspelled #if, #ifdef or #ifndef at an #endif followed by other text also after its #elif or #else", () => {
+        [ "//#else", "//#elif B" ].forEach((branch) => {
+            const code = "//#ifdef A\n//#ifdef!X\na();\n" + branch + "\nb();\n//#endif:x\nc();\n//#endif\nd();\n";
+
+            const { result, problems } = preProcReport(code);
+            expect(result, branch).equals(code.replace(/^(a|b|c)\(\);$/gm, "//#:(!A) $&"));
+            expect(problems, branch).to.deep.equal([
+                "2: Unknown/Unsupported directive [ifdef!X]",
+                "6: Unknown/Unsupported directive [endif:x]"
+            ]);
+
+            expect(preProcReport(code, { A: true }).result, branch).equals(code);
+        });
+    });
+
+    it("does not end the block of a misspelled #if, #ifdef or #ifndef at an #else or #elif followed by other text", () => {
+        const code =
+            "//#ifdef A\n" +
+            "//#ifdef!X\n" +
+            "//#else:x\n" +
+            "x();\n" +
+            "//#elif:x\n" +
+            "y();\n" +
+            "//#endif\n" +
+            "z();\n" +
+            "//#endif\n" +
+            "always();\n";
+
+        const { result, problems } = preProcReport(code);
+        expect(result).equals(code.replace(/^(x|y|z)\(\);$/gm, "//#:(!A) $&"));
+        expect(problems).to.deep.equal([
+            "2: Unknown/Unsupported directive [ifdef!X]",
+            "3: Unknown/Unsupported directive [else:x]",
+            "5: Unknown/Unsupported directive [elif:x]"
+        ]);
+
+        expect(preProcReport(code, { A: true }).result).equals(code);
+    });
+
+    it("ends each of nested misspelled blocks at its own #endif followed by other text", () => {
+        const code =
+            "//#ifdef A\n" +
+            "//#ifdef!outer\n" +
+            "//#ifndef-inner\n" +
+            "x();\n" +
+            "//#endif:inner\n" +
+            "y();\n" +
+            "//#endif:outer\n" +
+            "z();\n" +
+            "//#endif\n" +
+            "always();\n";
+
+        const { result, problems } = preProcReport(code);
+        expect(result).equals(code.replace(/^(x|y|z)\(\);$/gm, "//#:(!A) $&"));
+        expect(problems).to.deep.equal([
+            "2: Unknown/Unsupported directive [ifdef!outer]",
+            "3: Unknown/Unsupported directive [ifndef-inner]",
+            "5: Unknown/Unsupported directive [endif:inner]",
+            "7: Unknown/Unsupported directive [endif:outer]"
+        ]);
+
+        expect(preProcReport(code, { A: true }).result).equals(code);
+    });
+
+    it("applies a #define or #undef inside a misspelled block only when the enclosing block is included", () => {
+        const code =
+            "//#ifdef A\n" +
+            "//#ifdef!X\n" +
+            "//#define B\n" +
+            "//#undef C\n" +
+            "//#endif\n" +
+            "//#endif\n" +
+            "//#ifdef B\n" +
+            "b();\n" +
+            "//#endif\n" +
+            "//#ifdef C\n" +
+            "c();\n" +
+            "//#endif\n";
+
+        // A is not defined, so B is not defined and C is not removed
+        expect(preProcReport(code, { C: true }).result).equals(code.replace("b();", "//#:(!B) b();"));
+
+        // A is defined, so B is defined and C is removed
+        expect(preProcReport(code, { A: true, C: true }).result).equals(code.replace("c();", "//#:(!C) c();"));
+    });
+
+    it("applies a #define or #undef in the #elif or #else branch of a misspelled block only when the enclosing block is included", () => {
+        [ "//#else", "//#elif Y" ].forEach((branch) => {
+            const code =
+                "//#ifdef A\n" +
+                "//#ifdef!X\n" +
+                "//#define B\n" +
+                branch + "\n" +
+                "//#undef C\n" +
+                "//#endif\n" +
+                "//#endif\n" +
+                "//#ifdef B\n" +
+                "b();\n" +
+                "//#endif\n" +
+                "//#ifdef C\n" +
+                "c();\n" +
+                "//#endif\n";
+
+            // A is not defined, so neither branch applies: B is not defined and C is not removed
+            expect(preProcReport(code, { C: true }).result, branch).equals(code.replace("b();", "//#:(!B) b();"));
+
+            // A is defined, so both branches apply: B is defined and C is removed
+            expect(preProcReport(code, { A: true, C: true }).result, branch).equals(code.replace("c();", "//#:(!C) c();"));
+        });
+    });
+
+    it("ends the block of a misspelled #if, #ifdef or #ifndef at an #endif followed by a // comment, as any other block", () => {
+        const code =
+            "//#ifdef A\n" +
+            "//#ifdef!X\n" +
+            "a();\n" +
+            "//#else // not X\n" +
+            "b();\n" +
+            "//#endif // X\n" +
+            "c();\n" +
+            "//#endif\n" +
+            "d();\n";
+
+        const { result, problems } = preProcReport(code);
+        expect(result).equals(code.replace(/^(a|b|c)\(\);$/gm, "//#:(!A) $&"));
+        expect(problems).to.deep.equal([ "2: Unknown/Unsupported directive [ifdef!X]" ]);
+        expect(undefSrc(result)).equals(code);
+
+        expect(preProcReport(code, { A: true }).result).equals(code);
+    });
+
+    it("reports an #else or #elif after an #else in the chain of a misspelled #if, #ifdef or #ifndef, which still follows the enclosing block", () => {
+        const code =
+            "//#ifdef A\n" +
+            "//#ifdef!X\n" +
+            "a();\n" +
+            "//#else\n" +
+            "b();\n" +
+            "//#else\n" +
+            "c();\n" +
+            "//#elif B\n" +
+            "d();\n" +
+            "//#endif\n" +
+            "e();\n" +
+            "//#endif\n" +
+            "f();\n";
+        const expectedProblems = [
+            "2: Unknown/Unsupported directive [ifdef!X]",
+            "6: #else after an #else",
+            "8: #elif after an #else"
+        ];
+
+        const { result, problems } = preProcReport(code);
+        expect(result).equals(code.replace(/^(a|b|c|d|e)\(\);$/gm, "//#:(!A) $&"));
+        expect(problems).to.deep.equal(expectedProblems);
+        expect(undefSrc(result)).equals(code);
+
+        const included = preProcReport(code, { A: true });
+        expect(included.result).equals(code);
+        expect(included.problems).to.deep.equal(expectedProblems);
     });
 
     it("returns whether any line was commented out", () => {
@@ -870,7 +1302,8 @@ describe("convertFile - #if expressions", () => {
     });
 
     it("throws an error for a missing expression, such as a bare #if or #elif", () => {
-        // Rather than reporting an unknown directive, whose #endif would end the enclosing block
+        // An error, rather than an unknown directive (as for a misspelled #if, whose block would be included or
+        // excluded with the enclosing block)
         let err = preProcError("//#ifdef Q\n//#if\nx();\n//#endif\ny();\n//#endif\n");
         expect(err.message).equals("Invalid #if expression [] - the expression is missing");
         expect(err.line).equals(2);
@@ -1251,9 +1684,16 @@ describe("isDirective / parseDirective", () => {
     });
 
     it("identifies the directive lines that are reported as unknown directives because of the text after the keyword", () => {
-        [ "//#endif DEBUG", "//#else x", "//#if$X", "//#ifdef\u00e9" ].forEach((line) => {
+        [
+            "//#endif DEBUG", "//#endifDEBUG", "//#endif_X", "//#endif1", "//#endiff", "//#else x", "//#if$X", "//#ifdef\u00e9", "//#ifdefDEBUG",
+            "//#ifdef1", "//#ifndef_X", "//#ifdefined", "//#if:why X", "//#ifdef:debug only", "//#ifndef:not traced"
+        ].forEach((line) => {
             expect(isDirective(line), line).equals(true);
-            expect(preProcReport(line + "\n").problems, line).to.deep.equal([ "1: Unknown/Unsupported directive [" + line.substring(3) + "]" ]);
+            // A misspelled #if, #ifdef or #ifndef starts a block, which the #endif closes (but the #if:<comment>,
+            // #ifdef:<comment> and #ifndef:<comment> lines of the 0.1.5 README do not, so they are not reported as
+            // not closed)
+            const end = line.indexOf("//#if") === 0 && line.indexOf(":") === -1 ? "//#endif\n" : "";
+            expect(preProcReport(line + "\n" + end).problems, line).to.deep.equal([ "1: Unknown/Unsupported directive [" + line.substring(3) + "]" ]);
         });
     });
 
@@ -1267,8 +1707,11 @@ describe("isDirective / parseDirective", () => {
             "//  #if A",
             "/* #if A */",
             "a(); //#if A",
-            "//#ifdefined",
-            "//#elseif A"
+            "//#iffy",
+            "//#ifDEBUG",
+            "//#elseif A",
+            "//#endfi",
+            "//#endIf"
         ].forEach((line) => {
             expect(isDirective(line), line).equals(false);
         });
