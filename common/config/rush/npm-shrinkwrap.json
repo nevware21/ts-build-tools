@@ -10,7 +10,7 @@
       "dependencies": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
-        "@nevware21/ts-utils": ">= 0.20.1 < 2.x",
+        "@nevware21/ts-utils": ">= 0.21.0 < 2.x",
         "@rollup/plugin-commonjs": "^29.0.0",
         "@rollup/plugin-json": "^6.0.0",
         "@rollup/plugin-node-resolve": "^16.0.0",
@@ -799,11 +799,11 @@
     "node_modules/@rush-temp/coverage-tools": {
       "version": "0.0.0",
       "resolved": "file:projects/coverage-tools.tgz",
-      "integrity": "sha512-oFeOXPe+JFq4cLcJGBqfrolBJqY6Vx/kcnQPICOe1xP+fK6zL1+OEGW79K81iCs6Hi+zjLfCtVvc7YFCQq8Lug==",
+      "integrity": "sha512-jW6lPfXr5tgrE6dd3kEf8MoL9gs1y+i9wrCHD/iYijMXvNg2aQYpTGkE0P4t4QviXi+FHJvkT2DlvVk5Pg95KA==",
       "dependencies": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
-        "@nevware21/ts-utils": ">= 0.20.1 < 2.x",
+        "@nevware21/ts-utils": ">= 0.21.0 < 2.x",
         "@rollup/plugin-commonjs": "^29.0.0",
         "@rollup/plugin-json": "^6.0.0",
         "@rollup/plugin-node-resolve": "^16.0.0",
@@ -845,11 +845,11 @@
     "node_modules/@rush-temp/publish-npm": {
       "version": "0.0.0",
       "resolved": "file:projects/publish-npm.tgz",
-      "integrity": "sha512-yO1xMw0/R3gnpBXbaWgL8RGDkde9H66q7oAAbaoPUu61XnWmhGEWWYdnpyS4s+7qnvJmAOpb4sQgXxc84gqGNA==",
+      "integrity": "sha512-Al7RsYf1ywv2tes5CURwdwP3wWeHchQ69nDfejsVefpoHKxhyPNjAstDqh15XbdbZjesP7nHSO1LmGurLCnEoA==",
       "dependencies": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
-        "@nevware21/ts-utils": ">= 0.20.1 < 2.x",
+        "@nevware21/ts-utils": ">= 0.21.0 < 2.x",
         "@rollup/plugin-commonjs": "^29.0.0",
         "@rollup/plugin-json": "^6.0.0",
         "@rollup/plugin-node-resolve": "^16.0.0",
@@ -963,11 +963,11 @@
     "node_modules/@rush-temp/ts-preproc": {
       "version": "0.0.0",
       "resolved": "file:projects/ts-preproc.tgz",
-      "integrity": "sha512-zUpYEp7gPlICGnif29ksGyZZksfOZop8thAhMeIBm6oOca6zSiQD+IwOrUTGdevnEalaeQvzq09tP8KyifTiuA==",
+      "integrity": "sha512-4qoz2kBXRBCmVVrmIqXpQJ0viZQLeugxM5gR2p9uSLe1Cs4R4gOJaIw3A0v6sjKU03F3PGQXJv8oiUn+sofJww==",
       "dependencies": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
-        "@nevware21/ts-utils": ">= 0.20.1 < 2.x",
+        "@nevware21/ts-utils": ">= 0.21.0 < 2.x",
         "@rollup/plugin-commonjs": "^29.0.0",
         "@rollup/plugin-json": "^6.0.0",
         "@rollup/plugin-node-resolve": "^16.0.0",
@@ -1476,9 +1476,9 @@
       }
     },
     "node_modules/brace-expansion": {
-      "version": "5.1.4",
-      "resolved": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz",
-      "integrity": "sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==",
+      "version": "5.1.5",
+      "resolved": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.5.tgz",
+      "integrity": "sha512-+yXzsV+RwvCAGqV8W0WILg2cuoFtwpbbgup8JMlffopXf4sr/IJIewUK3tzaoO7oapMGKT4OEBFOh6bvxIy3rA==",
       "dependencies": {
         "balanced-match": "^4.0.2"
       },
@@ -5286,11 +5286,11 @@
     },
     "@rush-temp/coverage-tools": {
       "version": "file:projects\\coverage-tools.tgz",
-      "integrity": "sha512-oFeOXPe+JFq4cLcJGBqfrolBJqY6Vx/kcnQPICOe1xP+fK6zL1+OEGW79K81iCs6Hi+zjLfCtVvc7YFCQq8Lug==",
+      "integrity": "sha512-jW6lPfXr5tgrE6dd3kEf8MoL9gs1y+i9wrCHD/iYijMXvNg2aQYpTGkE0P4t4QviXi+FHJvkT2DlvVk5Pg95KA==",
       "requires": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
-        "@nevware21/ts-utils": ">= 0.20.1 < 2.x",
+        "@nevware21/ts-utils": ">= 0.21.0 < 2.x",
         "@rollup/plugin-commonjs": "^29.0.0",
         "@rollup/plugin-json": "^6.0.0",
         "@rollup/plugin-node-resolve": "^16.0.0",
@@ -5326,11 +5326,11 @@
     },
     "@rush-temp/publish-npm": {
       "version": "file:projects\\publish-npm.tgz",
-      "integrity": "sha512-yO1xMw0/R3gnpBXbaWgL8RGDkde9H66q7oAAbaoPUu61XnWmhGEWWYdnpyS4s+7qnvJmAOpb4sQgXxc84gqGNA==",
+      "integrity": "sha512-Al7RsYf1ywv2tes5CURwdwP3wWeHchQ69nDfejsVefpoHKxhyPNjAstDqh15XbdbZjesP7nHSO1LmGurLCnEoA==",
       "requires": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
-        "@nevware21/ts-utils": ">= 0.20.1 < 2.x",
+        "@nevware21/ts-utils": ">= 0.21.0 < 2.x",
         "@rollup/plugin-commonjs": "^29.0.0",
         "@rollup/plugin-json": "^6.0.0",
         "@rollup/plugin-node-resolve": "^16.0.0",
@@ -5422,11 +5422,11 @@
     },
     "@rush-temp/ts-preproc": {
       "version": "file:projects\\ts-preproc.tgz",
-      "integrity": "sha512-zUpYEp7gPlICGnif29ksGyZZksfOZop8thAhMeIBm6oOca6zSiQD+IwOrUTGdevnEalaeQvzq09tP8KyifTiuA==",
+      "integrity": "sha512-4qoz2kBXRBCmVVrmIqXpQJ0viZQLeugxM5gR2p9uSLe1Cs4R4gOJaIw3A0v6sjKU03F3PGQXJv8oiUn+sofJww==",
       "requires": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
-        "@nevware21/ts-utils": ">= 0.20.1 < 2.x",
+        "@nevware21/ts-utils": ">= 0.21.0 < 2.x",
         "@rollup/plugin-commonjs": "^29.0.0",
         "@rollup/plugin-json": "^6.0.0",
         "@rollup/plugin-node-resolve": "^16.0.0",
@@ -5823,9 +5823,9 @@
       "integrity": "sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA=="
     },
     "brace-expansion": {
-      "version": "5.1.4",
-      "resolved": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz",
-      "integrity": "sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==",
+      "version": "5.1.5",
+      "resolved": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.5.tgz",
+      "integrity": "sha512-+yXzsV+RwvCAGqV8W0WILg2cuoFtwpbbgup8JMlffopXf4sr/IJIewUK3tzaoO7oapMGKT4OEBFOh6bvxIy3rA==",
       "requires": {
         "balanced-match": "^4.0.2"
       }

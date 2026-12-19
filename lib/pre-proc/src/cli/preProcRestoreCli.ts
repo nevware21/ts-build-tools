@@ -1,5 +1,5 @@
 import * as path from "path";
-import { arrSlice } from "@nevware21/ts-utils";
+import { arrForEach, arrSlice, strReplace } from "@nevware21/ts-utils";
 import { processGroup } from "../processGroup";
 import { showHelp } from "../showHelp";
 import { parseArgs } from "../parseArgs";
@@ -28,8 +28,8 @@ import { IPreProcArgs } from "../interfaces/IPreArgs";
     
             console.log(`Process [${theArgs.sourceGroup}] packages => ${groupDef.length}`);
             console.log(` - Defined: ${JSON.stringify(theArgs.globalContext.defs, null, 4)}`);
-            groupDef.forEach((groupRoot) => {
-                let theRoot = path.join(theArgs.repoRoot, groupRoot).replace(/\\/g, "/")
+            arrForEach(groupDef, (groupRoot) => {
+                let theRoot = strReplace(path.join(theArgs.repoRoot, groupRoot), /\\/g, "/");
                 console.log(` - ${theRoot}`);
                 processGroup(theArgs, theRoot);
             });

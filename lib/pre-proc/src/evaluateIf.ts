@@ -7,7 +7,7 @@
  */
 
 import * as vm from "vm";
-import { getGlobal, objHasOwn } from "@nevware21/ts-utils";
+import { asString, getGlobal, isString, objHasOwn, strIndexOf, strSubstring, strTrim, throwError } from "@nevware21/ts-utils";
 import { IStateContext } from "./interfaces/IStateContext";
 
 /**
@@ -41,10 +41,10 @@ function getSyntaxError(statement: string, e: any): string {
         // Only compiled, never run
         new vm.Script(statement + "\n");
     } catch (scriptError) {
-        return scriptError.message || String(scriptError);
+        return scriptError.message || asString(scriptError);
     }
 
-    return (e && e.message) || String(e);
+    return (e && e.message) || asString(e);
 }
 
 /**
@@ -71,25 +71,25 @@ function getOnlyComments(text: string): string | null {
     let result = "";
     let pos = 0;
     for (;;) {
-        while (pos < text.length && (text.charAt(pos) === ";" || !text.charAt(pos).trim())) {
+        while (pos < text.length && (text.charAt(pos) === ";" || !strTrim(text.charAt(pos)))) {
             result += text.charAt(pos) === ";" ? " " : text.charAt(pos);
             pos++;
         }
 
-        if (pos >= text.length || text.substring(pos, pos + 2) === "//") {
-            return result + text.substring(pos);
+        if (pos >= text.length || strSubstring(text, pos, pos + 2) === "//") {
+            return result + strSubstring(text, pos);
         }
 
-        if (text.substring(pos, pos + 2) !== "/*") {
+        if (strSubstring(text, pos, pos + 2) !== "/*") {
             return null;
         }
 
-        let end = text.indexOf("*/", pos + 2);
+        let end = strIndexOf(text, "*/", pos + 2);
         if (end < 0) {
             return null;
         }
 
-        result += text.substring(pos, end + 2);
+        result += strSubstring(text, pos, end + 2);
         pos = end + 2;
     }
 }
@@ -105,14 +105,14 @@ function trimEndSemicolons(value: string): string | null {
         let ch = value.charAt(end - 1);
         if (ch === ";") {
             found = true;
-        } else if (ch.trim()) {
+        } else if (strTrim(ch)) {
             break;
         }
 
         end--;
     }
 
-    return found ? value.substring(0, end) : null;
+    return found ? strSubstring(value, 0, end) : null;
 }
 
 // The most "//" or "/*" (with a ";" before them) to try when removing the ";" before a comment, half
@@ -150,20 +150,20 @@ function compileWithoutSemicolon(statement: string): Function | null {
 
     // The positions of the "//" and "/*" that have a ";" before them
     let positions: number[] = [];
-    let idx = statement.indexOf("/");
+    let idx = strIndexOf(statement, "/");
     while (idx >= 0) {
         let next = statement.charAt(idx + 1);
-        if ((next === "/" || next === "*") && trimEndSemicolons(statement.substring(0, idx)) !== null) {
+        if ((next === "/" || next === "*") && trimEndSemicolons(strSubstring(statement, 0, idx)) !== null) {
             positions.push(idx);
         }
 
-        idx = statement.indexOf("/", idx + 1);
+        idx = strIndexOf(statement, "/", idx + 1);
     }
 
     for (let lp = 0; lp < positions.length && lp < MAX_COMMENT_TRIES; lp++) {
         let pos = positions[lp % 2 ? positions.length - 1 - (lp >> 1) : lp >> 1];
-        let rest = getOnlyComments(statement.substring(pos));
-        if (rest !== null && tryCompile(trimEndSemicolons(statement.substring(0, pos)) + " " + rest)) {
+        let rest = getOnlyComments(strSubstring(statement, pos));
+        if (rest !== null && tryCompile(trimEndSemicolons(strSubstring(statement, 0, pos)) + " " + rest)) {
             return theFunc;
         }
     }
@@ -190,7 +190,7 @@ export function evaluateIf(context: IStateContext, statement: string, directive:
     let changed: string = null;
     let preventChange = function(target: any, prop: string | symbol) {
         if (changed === null) {
-            changed = String(prop);
+            changed = asString(prop);
         }
 
         return false;
@@ -200,7 +200,7 @@ export function evaluateIf(context: IStateContext, statement: string, directive:
     // (also the globals), so an assignment to any name is prevented
     let scope = new Proxy(context.defs, {
         has: function(target: any, prop: string | symbol) {
-            return typeof prop === "string" || objHasOwn(target, prop);
+            return isString(prop) || objHasOwn(target, prop);
         },
         get: function(target: any, prop: string | symbol) {
             if (objHasOwn(target, prop)) {
@@ -209,7 +209,7 @@ export function evaluateIf(context: IStateContext, statement: string, directive:
 
             // Names that are not defined resolve to undefined (rather than throwing a ReferenceError),
             // unless they are globals such as Math or undefined
-            return typeof prop === "string" && isGlobalName(theGlobal, prop) ? theGlobal[prop] : undefined;
+            return isString(prop) && isGlobalName(theGlobal, prop) ? theGlobal[prop] : undefined;
         },
         set: preventChange,
         deleteProperty: preventChange,
@@ -237,7 +237,7 @@ export function evaluateIf(context: IStateContext, statement: string, directive:
     if (getOnlyComments(statement) !== null) {
         // Only whitespace, ";" characters and comments, such as a bare #if (which would otherwise be
         // reported as a syntax error of the code that wraps it)
-        throw new Error(`Invalid ${directive} expression [${statement}] - the expression is missing`);
+        throwError(`Invalid ${directive} expression [${statement}] - the expression is missing`);
     }
 
     let theFunc: Function;
@@ -248,7 +248,7 @@ export function evaluateIf(context: IStateContext, statement: string, directive:
         // the comments at its end); the error is reported for the original statement
         theFunc = compileWithoutSemicolon(statement);
         if (!theFunc) {
-            throw new Error(`Invalid ${directive} expression [${statement}] - ${getSyntaxError(statement, e)}`);
+            throwError(`Invalid ${directive} expression [${statement}] - ${getSyntaxError(statement, e)}`);
         }
     }
 
@@ -258,7 +258,7 @@ export function evaluateIf(context: IStateContext, statement: string, directive:
 
     let result = theFunc.call(defined, scope);
     if (changed !== null) {
-        throw new Error(`Invalid ${directive} expression [${statement}] - it may not assign to or delete [${changed}] (use == or === to compare)`);
+        throwError(`Invalid ${directive} expression [${statement}] - it may not assign to or delete [${changed}] (use == or === to compare)`);
     }
 
     return result;
