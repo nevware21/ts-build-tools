@@ -675,7 +675,7 @@ describe("convertFile - non directive comments", () => {
 
     it("comments out other //# comments inside an excluded block", () => {
         expect(preProc("//#ifdef DEBUG\n// #region debug\ndebug();\n// #endregion\n//#endif\n")).equals(
-            "//#ifdef DEBUG\n//#:(!DEBUG) // #region debug\n//#:(!DEBUG) debug();\n//#:(!DEBUG) // #endregion\n//#endif\n");
+            "//#ifdef DEBUG\n//#:(%!DEBUG) // %23region debug\n//#:(!DEBUG) debug();\n//#:(%!DEBUG) // %23endregion\n//#endif\n");
     });
 
     it("reports unsupported directives", () => {
@@ -1098,10 +1098,10 @@ describe("convertFile - non directive comments", () => {
         expect(result).equals(
             "//#ifdef A\n" +
             "//#:(!A) a();\n" +
-            "//#:(!A) //#endfi\n" +
-            "//#:(!A) // #ENDIF\n" +
-            "//#:(!A) //#esle\n" +
-            "//#:(!A) //#iffy\n" +
+            "//#:(%!A) //%23endfi\n" +
+            "//#:(%!A) // %23ENDIF\n" +
+            "//#:(%!A) //%23esle\n" +
+            "//#:(%!A) //%23iffy\n" +
             "//#:(!A) c();\n");
         expect(problems).to.deep.equal([
             "3: Unknown/Unsupported directive [endfi]",
@@ -1649,6 +1649,7 @@ describe("convertFile - line endings and restore", () => {
     it("isCommentedOut matches the lines that undefSrc restores", () => {
         [
             "//#: a();", "//#:(!A) a();", "    //#:(!{A == 1}) a();", "// #: a();", "\t//#:(A)\ta();", "//#:", "//#: ", "//#:(!A)",
+            "//#:(%!A) %40a();", "//#:(%!A)", "//#:(%!A)%40a();",
             "//#:a();", "//#:(!A)a();", "//  #: a();", "/ /#: a();", "a(); //#: b();", "//#:() a();", "//#ifdef A", "a();", ""
         ].forEach((line) => {
             expect(isCommentedOut(line), JSON.stringify(line)).equals(undefSrc(line) !== line);
@@ -1656,6 +1657,28 @@ describe("convertFile - line endings and restore", () => {
 
         expect(isCommentedOut("//#: a();")).equals(true);
         expect(isCommentedOut("//#:a();")).equals(false);
+
+        // Not when only the text after a line separator was, as that is not the end of a line here
+        expect(isCommentedOut("a();\u2028//#: b();")).equals(false);
+        expect(isCommentedOut("a();\u2029  // #:(!A) b();")).equals(false);
+        expect(isCommentedOut("//#: a();\u2028b();")).equals(true);
+
+        // A line separator can also be part of the indentation
+        [ "\u2028//#: a();", " \u2029 \u2028\t// #:(!A) a();" ].forEach((line) => {
+            expect(isCommentedOut(line), JSON.stringify(line)).equals(true);
+        });
+        expect(undefSrc(" \u2029 \u2028\t// #:(!A) a();")).equals(" \u2029 \u2028\ta();");
+    });
+
+    it("restores a source that has many line separators in a linear time", () => {
+        // Searching again from each of them takes seconds
+        const separators = new Array(40001).join("\u2028");
+        [ "a();", "//#ifdef A" ].forEach((text) => {
+            expect(undefSrc(separators + text) === separators + text, text).equals(true);
+            expect(isCommentedOut(separators + text), text).equals(false);
+        });
+        expect(undefSrc(separators + "//#: a();") === separators + "a();").equals(true);
+        expect(isCommentedOut(separators + "//#: a();")).equals(true);
     });
 
     it("undefSrc only restores the commented out lines", () => {
@@ -1663,6 +1686,103 @@ describe("convertFile - line endings and restore", () => {
         expect(undefSrc("\u00a0//\u00a0#:(!A)\u00a0a();\n\f//#:\fb();\n")).equals("\u00a0a();\n\fb();\n");
         // Not a commented out line
         expect(undefSrc("//#:a();\n//#:(!A)b();\n//#:(!A\nb();\n///#: c();\n")).equals("//#:a();\n//#:(!A)b();\n//#:(!A\nb();\n///#: c();\n");
+    });
+});
+
+describe("convertFile - encoding of the commented out lines", () => {
+    // The text of a line, and its text once it is commented out: other tools read annotations in any comment
+    const ENCODED: string[][] = [
+        [ "const a = /*#__PURE__*/ b();", "const a = /*%23__PURE__*/ b();" ],
+        [ "    /** @internal */", "    /** %40internal */" ],
+        [ " * @deprecated Use b() @internal", " * %40deprecated Use b() %40internal" ],
+        [ "/** @jsx h */", "/** %40jsx h */" ],
+        [ "import { a } from \"@internal/b\";", "import { a } from \"%40internal/b\";" ],
+        [ "@Component({ size: \"50%\" })", "%40Component({ size: \"50%25\" })" ],
+        [ "this.#a = b % 2;", "this.%23a = b %25 2;" ],
+        [ "// #region a", "// %23region a" ],
+        [ "//#: a();", "//%23: a();" ],
+        [ "@ # % %40 %23 %25 %2540 %20 %", "%40 %23 %25 %2540 %2523 %2525 %252540 %2520 %25" ]
+    ];
+
+    it("encodes a line that has an @ or a #, so its annotations don't apply to the code that follows", () => {
+        ENCODED.forEach(([ text, encoded ]) => {
+            const code = "//#ifdef A\n" + text + "\n//#endif\nb();\n";
+            const processed = preProc(code);
+            expect(processed, text).equals("//#ifdef A\n//#:(%!A) " + encoded + "\n//#endif\nb();\n");
+
+            // The exact line is restored, also when it is processed again before
+            expect(undefSrc(processed), text).equals(code);
+            expect(preProc(undefSrc(processed)), text).equals(processed);
+            expect(preProc(undefSrc(processed), { A: 1 }), text).equals(code);
+        });
+    });
+
+    it("does not encode the other lines", () => {
+        [ "a = b % 2;", "a(\"%40internal %23 %25\");", "a(\"50%\");", "" ].forEach((text) => {
+            const code = "//#ifdef A\n" + text + "\n//#endif\n";
+            const processed = preProc(code);
+            expect(processed, text).equals("//#ifdef A\n//#:(!A) " + text + "\n//#endif\n");
+            expect(undefSrc(processed), text).equals(code);
+        });
+
+        // Nor the lines that are not excluded
+        const included = "//#ifndef A\n/** @internal */\nthis.#a = b % 2;\n//#endif\n// #__PURE__\n";
+        expect(preProc(included)).equals(included);
+    });
+
+    it("encodes the label, which is not restored", () => {
+        const code = "//#if A === \"@internal/a\" // 50% #1\na();\n//#else\nb(\"@c\");\n//#endif\n";
+        expect(preProc(code)).equals("//#if A === \"@internal/a\" // 50% #1\n//#:(%!{A === \"%40internal/a\" // 50%25 %231}) a();\n//#else\nb(\"@c\");\n//#endif\n");
+        expect(undefSrc(preProc(code))).equals(code);
+
+        const elseProcessed = preProc(code, { A: "@internal/a" });
+        expect(elseProcessed).contains("\na();\n//#else\n//#:(%!A === \"%40internal/a\" // 50%25 %231) b(\"%40c\");\n");
+        expect(undefSrc(elseProcessed)).equals(code);
+    });
+
+    it("restores every combination of the encoded characters", () => {
+        let texts = [ "" ];
+        let all: string[] = [];
+        for (let lp = 0; lp < 5; lp++) {
+            const next: string[] = [];
+            texts.forEach((text) => {
+                [ "@", "#", "%", "2", "3", "4", "5", "0" ].forEach((ch) => next.push(text + ch));
+            });
+            texts = next;
+            all = all.concat(texts);
+        }
+
+        const code = "//#ifdef A\n" + all.join("\n") + "\n//#endif\n";
+        const processed = preProc(code);
+        expect(undefSrc(processed) === code).equals(true);
+        expect(processed.split("\n").slice(1, -2).filter((line) => /[@#]/.test(line.replace("//#:", "")))).to.deep.equal([]);
+    });
+
+    it("does not decode the lines that 0.1.5 commented out, which it never encoded", () => {
+        const text = "a(\"%40internal %23 %25\", \"@b #c 50%\");";
+        [ "//#:(!A) ", "//#:(!{A % 2 == 1}) ", "//#:(!!{A}) ", "//#: ", "// #:(!A) " ].forEach((prefix) => {
+            expect(undefSrc(prefix + text), prefix).equals(text);
+        });
+    });
+
+    it("comments out the lines so that 0.1.5 still finds them", () => {
+        // The pattern of 0.1.5, which does not decode the line
+        // eslint-disable-next-line security/detect-unsafe-regex
+        const undef015 = (src: string) => src.replace(/^(\s*)\/\/\s{0,1}#:(\([^\)]+\)){0,1}\s(.*)$/gm, (all, g1, g2, g3) => g1 + g3);
+        ENCODED.forEach(([ text, encoded ]) => {
+            expect(undef015(preProc("//#ifdef A\n" + text + "\n//#endif\n")), text).equals("//#ifdef A\n" + encoded + "\n//#endif\n");
+        });
+        expect(undef015(preProc("//#ifdef A\na = \"%40\" % 2;\n//#endif\n"))).equals("//#ifdef A\na = \"%40\" % 2;\n//#endif\n");
+    });
+
+    it("keeps the indentation and the line endings of an encoded line", () => {
+        [ "\n", "\r\n", "\r" ].forEach((eol) => {
+            const code = [ "    //#ifdef A", "    @b()", "  @c()", "\t    @d()", "", "    //#endif", "" ].join(eol);
+            const processed = preProc(code);
+            expect(processed, JSON.stringify(eol)).equals(
+                [ "    //#ifdef A", "    //#:(%!A) %40b()", "  //#:(%!A) %40c()", "\t    //#:(%!A) %40d()", "//#:(!A) ", "    //#endif", "" ].join(eol));
+            expect(undefSrc(processed), JSON.stringify(eol)).equals(code);
+        });
     });
 });
 

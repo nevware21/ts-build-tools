@@ -96,15 +96,34 @@ export function captureErrors<T>(cb: () => T): { result: T, errors: string[] } {
 }
 
 /**
- * Returns the 0-based line and column of the first occurrence of `text` in `code`.
+ * What ends a line in the source maps of Rollup 5.0.3 and later.
  */
-export function findPosition(code: string, text: string): IPosition {
+export const ALL_LINE_ENDS = /\r\n|[\r\n\u2028\u2029]/;
+
+/**
+ * What ends a line in the source maps of the earlier versions of rollup (and of MagicString 0.30).
+ */
+export const LF_LINE_END = /\n/;
+
+/**
+ * Returns what ends a line in the source maps of a version of rollup.
+ */
+export function getLineEnd(rollupVersion: string): RegExp {
+    const version = rollupVersion.split(".").map((part) => parseInt(part, 10));
+    return version[0] > 5 || (version[0] === 5 && (version[1] > 0 || version[2] >= 3)) ? ALL_LINE_ENDS : LF_LINE_END;
+}
+
+/**
+ * Returns the 0-based line and column of the first occurrence of `text` in `code`.
+ * @param lineEnd - What ends a line (see getLineEnd)
+ */
+export function findPosition(code: string, text: string, lineEnd: RegExp = /\r\n|\r|\n/): IPosition {
     const idx = code.indexOf(text);
     if (idx < 0) {
         throw new Error(`"${text}" was not found`);
     }
 
-    const before = code.substring(0, idx).split(/\r\n|\r|\n/);
+    const before = code.substring(0, idx).split(lineEnd);
     return { line: before.length - 1, column: before[before.length - 1].length };
 }
 
@@ -160,8 +179,9 @@ export function originalPosition(map: { mappings: string }, generated: IPosition
 
 /**
  * Returns the position of the first occurrence of `text` in the `code` of the source `source`.
+ * @param lineEnd - What ends a line (see findPosition)
  */
-export function sourcePosition(source: number, code: string, text: string): ISourcePosition {
-    const pos = findPosition(code, text);
+export function sourcePosition(source: number, code: string, text: string, lineEnd?: RegExp): ISourcePosition {
+    const pos = findPosition(code, text, lineEnd);
     return { source, line: pos.line, column: pos.column };
 }

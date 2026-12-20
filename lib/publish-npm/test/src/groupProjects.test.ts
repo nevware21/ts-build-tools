@@ -12,6 +12,7 @@ import * as path from "path";
 import { expect } from "@nevware21/tripwire";
 import { getGroupProjects } from "../../src/groupProjects";
 import { INpmPublishArgs } from "../../src/interfaces/INpmPublishArgs";
+import { getNpmPackageName } from "../../src/npmPackageName";
 
 describe("getGroupProjects", () => {
 
@@ -123,6 +124,26 @@ describe("getGroupProjects", () => {
 
             // Relative to the current folder (rather than the absolute path added to it)
             expect(publishArgs.repoRoot).equals("../..");
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it("should read a config file and a package.json that start with a byte order mark", () => {
+        // In the build folder of the package, which is not in git
+        const buildDir = path.resolve(__dirname, "../../build");
+        fs.mkdirSync(buildDir, { recursive: true });
+        const dir = fs.mkdtempSync(path.join(buildDir, "publish-bom-"));
+        try {
+            const configFile = path.join(dir, "publish-groups.json");
+            [ "\uFEFF", "\uFEFF// A comment\n", "\uFEFF\n" ].forEach((start) => {
+                fs.writeFileSync(configFile, start + "{ \"groups\": { \"preProc\": [ \"./lib/pre-proc\", ] } }");
+                expect(getGroupProjects({ publishGroupDef: configFile, repoRoot: "../..", publishGroup: "preProc", dryRun: "" })).deep.equals([ "./lib/pre-proc" ]);
+            });
+
+            const packageFile = path.join(dir, "package.json");
+            fs.writeFileSync(packageFile, "\uFEFF{ \"name\": \"@scope/name\", \"version\": \"1.2.3\" }");
+            expect(getNpmPackageName(packageFile)).equals("scope-name-1.2.3.tgz");
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }

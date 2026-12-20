@@ -2,9 +2,9 @@
 <h2 align="center">Tools to automate the publishing packages to npm.</h2>
 
 ![GitHub Workflow Status (main)](https://img.shields.io/github/actions/workflow/status/nevware21/ts-build-tools/ci.yml?branch=main)
-[![npm version](https://badge.fury.io/js/%40nevware21%2Fts-preproc.svg)](https://badge.fury.io/js/%40nevware21%2Fts-preproc)
-[![downloads](https://img.shields.io/npm/dt/%40nevware21/ts-preproc.svg)](https://www.npmjs.com/package/%40nevware21/ts-preproc)
-[![downloads](https://img.shields.io/npm/dm/%40nevware21/ts-preproc.svg)](https://www.npmjs.com/package/%40nevware21/ts-preproc)
+[![npm version](https://badge.fury.io/js/%40nevware21%2Fpublish-npm.svg)](https://badge.fury.io/js/%40nevware21%2Fpublish-npm)
+[![downloads](https://img.shields.io/npm/dt/%40nevware21/publish-npm.svg)](https://www.npmjs.com/package/%40nevware21/publish-npm)
+[![downloads](https://img.shields.io/npm/dm/%40nevware21/publish-npm.svg)](https://www.npmjs.com/package/%40nevware21/publish-npm)
 
 ## Description
 

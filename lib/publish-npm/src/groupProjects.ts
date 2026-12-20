@@ -12,7 +12,7 @@ import { arrIndexOf, isArray, isBoolean, isObject, isStrictUndefined, objForEach
 import { INpmPublishArgs } from "./interfaces/INpmPublishArgs";
 import { IPublishGroup } from "./interfaces/IPublishGroup";
 import { isValidTag } from "./npmCommand";
-import { findPublishGroupsFile, findRepoRoot, removeComments, removeJsonTrailingComma } from "./utils";
+import { findPublishGroupsFile, findRepoRoot, readText, removeComments, removeJsonTrailingComma } from "./utils";
 
 /**
  * Returns the folders of the group, and adds its settings to the arguments that were not passed on the command line
@@ -68,7 +68,7 @@ export function getGroupProjects(theArgs: INpmPublishArgs): string[] {
     }
 
     // The comments are removed first, so a trailing comma that a comment follows (such as `"./lib/a", // last`) is removed too
-    var groupText = removeJsonTrailingComma(removeComments(fs.readFileSync(publishGroup, "utf-8")));
+    var groupText = removeJsonTrailingComma(removeComments(readText(publishGroup)));
 
     let groupJson = JSON.parse(groupText);
 

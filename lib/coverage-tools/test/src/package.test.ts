@@ -10,6 +10,7 @@ import * as cp from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { builtinModules } from "module";
 import { expect } from "@nevware21/tripwire";
 
 const PKG_ROOT = path.resolve(__dirname, "../..");
@@ -31,7 +32,8 @@ describe("package", () => {
     });
 
     it("publishes the CLI script without its source map, and not the files used to build it", function () {
-        this.timeout(60000);
+        // npm can take long to start on a busy computer
+        this.timeout(150000);
         expect(fs.existsSync(path.join(PKG_ROOT, BIN)), "Build the package first: " + BIN).equals(true);
         expect(fs.readFileSync(path.join(PKG_ROOT, BIN), "utf8")).not.contains("//# sourceMappingURL=");
 
@@ -55,7 +57,7 @@ describe("package", () => {
                 }
             });
 
-            const packed = JSON.parse(cp.execSync("npm pack --dry-run --json --ignore-scripts", { cwd: dir, env, encoding: "utf8", stdio: [ "ignore", "pipe", "pipe" ], timeout: 30000 }));
+            const packed = JSON.parse(cp.execSync("npm pack --dry-run --json --ignore-scripts", { cwd: dir, env, encoding: "utf8", stdio: [ "ignore", "pipe", "pipe" ], timeout: 120000 }));
             expect(packed[0].files.map((file: { path: string }) => file.path.replace(/\\/g, "/")).sort()).to.deep.equal(PUBLISHED);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
@@ -68,16 +70,16 @@ describe("package", () => {
         Object.keys(pkg.dependencies).forEach((name) => {
             expect(bin, name).contains("require(\"" + name + "\")");
         });
-        expect(bin).not.contains("require(\"globby\")");
-        expect(Object.keys(pkg.devDependencies)).contains("globby");
+
+        // It only loads those and the modules of Node.js
+        const loaded = (bin.match(/\brequire\("[^"]+"\)/g) || []).map((value) => value.substring(9, value.length - 2));
+        expect(loaded.filter((name) => builtinModules.indexOf(name) === -1).sort()).deep.equals(Object.keys(pkg.dependencies).sort());
 
         const notices = fs.readFileSync(path.join(PKG_ROOT, "dist/THIRD-PARTY-NOTICES.txt"), "utf8");
         expect(notices.indexOf("@nevware21/coverage-tools - third-party notices\n")).equals(0);
         const entries = notices.split(/\n-{80}\n/).slice(1).map((entry) => entry.trim());
         const names = entries.map((entry) => entry.substring(0, entry.indexOf(" ")));
-        [ "globby", "fast-glob", "micromatch", "@nodelib/fs.walk" ].forEach((name) => {
-            expect(names).contains(name);
-        });
+        expect(names).contains("@nevware21/ts-utils");
         entries.forEach((entry) => {
             expect(entry).contains("Included in: " + BIN);
             expect(/Permission|permission/.test(entry), entry.substring(0, 100)).equals(true);

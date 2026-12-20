@@ -14,7 +14,7 @@ import * as preProc from "@nevware21/ts-preproc";
 import { rollupPreProc } from "../../src/index";
 import { IRollupPreProcOptions } from "../../src/interfaces";
 import { getTransformKey, isInFolders, isInSourceGroup, isSameFile, resolveConfig, stripQuery } from "../../src/processSource";
-import { captureErrors, createTempDir, findGitRoot, findPosition, originalPosition, removeLink, removeTempDir, sourcePosition, writeConfig } from "./testUtils";
+import { captureErrors, createTempDir, findGitRoot, findPosition, getLineEnd, LF_LINE_END, originalPosition, removeLink, removeTempDir, sourcePosition, writeConfig } from "./testUtils";
 
 // ---------------------------------------------------------------------------
 // Plugin shape
@@ -256,7 +256,7 @@ describe("rollupPreProc - transform hook", () => {
         return (plugin.transform as Function).call({ meta: { rollupVersion } }, code, id);
     }
 
-    it("returns a null map for Rollup 4 when the lines are only commented out, as no code is moved", () => {
+    it("returns a null map for Rollup 4 and 5 when the lines are only commented out, as no code is moved", () => {
         const plugin = rollupPreProc({ definitions: {} });
         const code = "// #ifdef DEBUG\n\nconst x = a / b; // $ { }\n// #endif\nconst y = `${1}`; /* a */\n";
         expect(callTransformIn("4.70.0", plugin, code, "/src/my-file.ts")).to.deep.equal({
@@ -270,11 +270,63 @@ describe("rollupPreProc - transform hook", () => {
 
         // Nor for a version that looks for the positions in another way (such as Rollup 3), or that is
         // not known
-        [ "4.55.0", "4.100.1" ].forEach((version) => {
+        [ "4.55.0", "4.100.1", "5.0.0", "5.2.1" ].forEach((version) => {
             expect(callTransformIn(version, plugin, code, "/src/my-file.ts").map, version).equals(null);
         });
-        [ "3.29.4", "4.0.0", "4.54.9", "4.6.55", "5.60.0", "14.60.0", "2.79.1", "", undefined ].forEach((version) => {
+        [ "3.29.4", "4.0.0", "4.54.9", "4.6.55", "6.60.0", "14.60.0", "15.0.0", "2.79.1", "", undefined ].forEach((version) => {
             expect(callTransformIn(version, plugin, code, "/src/my-file.ts").map !== null, String(version)).equals(true);
+        });
+    });
+
+    it("returns a null map when the commented out lines are encoded, unless their code may still be used", () => {
+        const getCode = (line: string) => "// #ifdef DEBUG\n" + line + "\n// #endif\nconst y = 2;\n";
+        [ "debug(); // #__PURE__", "//#:(!DEBUG) debug(); // #__PURE__" ].forEach((line) => {
+            [ "4.70.0", "5.2.1" ].forEach((version) => {
+                expect(callTransformIn(version, rollupPreProc({ definitions: {} }), getCode(line), "/src/my-file.ts"), version + ": " + line).to.deep.equal({
+                    code: getCode("//#:(%!DEBUG) debug(); // %23__PURE__"),
+                    map: null
+                });
+            });
+        });
+
+        // Nor when the code of a line that is not changed may be used
+        const unchanged = getCode("//#:(!DEBUG) a comment */ used();\ndebug();");
+        expect(callTransformIn("4.70.0", rollupPreProc({ definitions: {} }), unchanged, "/src/my-file.ts")).to.deep.equal({
+            code: getCode("//#:(!DEBUG) a comment */ used();\n//#:(!DEBUG) debug();"),
+            map: null
+        });
+
+        // The code after the annotation is moved, also in a line that was already commented out
+        [ "", "//#:(!DEBUG) " ].forEach((prefix) => {
+            const code = getCode(prefix + "#__PURE__ */ used();");
+            const result = callTransformIn("4.70.0", rollupPreProc({ definitions: {} }), code, "/src/my-file.ts");
+            expect(result.code, prefix).equals(getCode("//#:(%!DEBUG) %23__PURE__ */ used();"));
+            expect(originalPosition(result.map, findPosition(result.code, "used")), prefix).to.deep.equal(sourcePosition(0, code, "used"));
+
+            // As in the text of JSX
+            const jsx = getCode(prefix + "#__PURE__ {used()}");
+            const jsxResult = callTransformIn("4.70.0", rollupPreProc({ definitions: {} }), jsx, "/src/my-file.tsx");
+            expect(originalPosition(jsxResult.map, findPosition(jsxResult.code, "used")), prefix).to.deep.equal(sourcePosition(0, jsx, "used"));
+        });
+    });
+
+    it("returns a source map when the build has more than one rollup-pre-proc plugin, as another one may restore the lines", () => {
+        const plugin: any = rollupPreProc({ definitions: {} });
+        const other: any = rollupPreProc({ definitions: { DEBUG: true } });
+        const code = "// #ifdef DEBUG\nconst x = 1;\n// #endif\nconst y = 2;\n";
+        [ "4.70.0", "5.2.1" ].forEach((version) => {
+            const transformWith = (plugins: any[]) => {
+                plugin.options.handler({ plugins });
+                plugin.buildStart.call({}, { plugins });
+                return callTransformIn(version, plugin, code, "/src/my-file.ts");
+            };
+
+            const result = transformWith([ plugin, { name: "other" }, other ]);
+            expect(result.code, version).equals("// #ifdef DEBUG\n//#:(!DEBUG) const x = 1;\n// #endif\nconst y = 2;\n");
+            expect(originalPosition(result.map, findPosition(result.code, "y = 2")), version).to.deep.equal(sourcePosition(0, code, "y = 2"));
+
+            // Not for the next build, which only has other plugins
+            expect(transformWith([ plugin, { name: "other" } ]).map, version).equals(null);
         });
     });
 
@@ -292,15 +344,188 @@ describe("rollupPreProc - transform hook", () => {
             expect(result.code, line).equals("// #ifdef DEBUG\n//#:(!DEBUG) " + line + "\n// #endif\n");
             expect(originalPosition(result.map, findPosition(result.code, "used()")), line).to.deep.equal(sourcePosition(0, code, "used()"));
 
-            // Not without source maps
-            expect(callTransformIn("4.70.0", rollupPreProc({ definitions: {}, sourceMap: false }), code, "/src/my-file.ts").map, line).equals(null);
+            // Without source maps the map is left out, as a null map would not match
+            const noMap = callTransformIn("4.70.0", rollupPreProc({ definitions: {}, sourceMap: false }), code, "/src/my-file.ts");
+            expect(noMap, line).to.deep.equal({ code: result.code });
+            expect("map" in noMap, line).equals(false);
         });
 
         // The text of JSX has no comments
         const jsx = "// #ifdef DEBUG\n{used()}\n// #endif\n";
         [ "/src/a.tsx", "/src/a.jsx", "/src/a.tsx?t=1", "/src/a.js", "/src/a.ts", "/src/tsx.ts" ].forEach((id) => {
+            const isJsx = /\.[jt]sx(\?|$)/.test(id);
             const result = callTransformIn("4.70.0", rollupPreProc({ definitions: {} }), jsx, id);
-            expect(result.map !== null, id).equals(/\.[jt]sx(\?|$)/.test(id));
+            expect(result.map !== null, id).equals(isJsx);
+            expect("map" in callTransformIn("4.70.0", rollupPreProc({ definitions: {}, sourceMap: false }), jsx, id), id).equals(!isJsx);
+        });
+    });
+
+    it("treats the code of any module as JSX when rollup's jsx option is set", () => {
+        // Such as a .js module, where the text of JSX has no comments either
+        const code = "// #ifdef DEBUG\n{used()}\n// #endif\n";
+        const transformWith = (plugin: any, jsx: any) => {
+            plugin.buildStart.call({}, { plugins: [ plugin ], jsx });
+            return callTransformIn("4.70.0", plugin, code, "/src/a.js");
+        };
+
+        const result = transformWith(rollupPreProc({ definitions: {} }), { mode: "preserve" });
+        expect(result.code).equals("// #ifdef DEBUG\n//#:(!DEBUG) {used()}\n// #endif\n");
+        expect(originalPosition(result.map, findPosition(result.code, "used()"))).to.deep.equal(sourcePosition(0, code, "used()"));
+        const noMap = transformWith(rollupPreProc({ definitions: {}, sourceMap: false }), { mode: "preserve" });
+        expect(noMap).to.deep.equal({ code: result.code });
+        expect("map" in noMap).equals(false);
+
+        // Not when it is not set (rollup passes false)
+        [ false, undefined ].forEach((jsx) => {
+            expect(transformWith(rollupPreProc({ definitions: {} }), jsx).map, String(jsx)).equals(null);
+            expect(transformWith(rollupPreProc({ definitions: {}, sourceMap: false }), jsx).map, String(jsx)).equals(null);
+        });
+
+        // Each build reads it again (watch mode)
+        const plugin = rollupPreProc({ definitions: {} });
+        expect(transformWith(plugin, { mode: "preserve" }).map !== null).equals(true);
+        expect(transformWith(plugin, false).map).equals(null);
+    });
+
+    it("reads rollup's jsx option before the buildStart hook", () => {
+        // An earlier plugin may load a module in its buildStart hook, which then transforms the module
+        // before the buildStart hook of this plugin is called
+        const code = "// #ifdef DEBUG\n{used()}\n// #endif\n";
+        const transformWith = (plugin: any, rawOptions: any) => {
+            // After the options hooks of the other plugins, which may set it, and without changing the options
+            expect(plugin.options.order).equals("post");
+            expect(plugin.options.handler.call({}, rawOptions)).equals(null);
+            return callTransformIn("4.70.0", plugin, code, "/src/a.js");
+        };
+
+        const result = transformWith(rollupPreProc({ definitions: {} }), { jsx: "preserve" });
+        expect(result.code).equals("// #ifdef DEBUG\n//#:(!DEBUG) {used()}\n// #endif\n");
+        expect(originalPosition(result.map, findPosition(result.code, "used()"))).to.deep.equal(sourcePosition(0, code, "used()"));
+        const noMap = transformWith(rollupPreProc({ definitions: {}, sourceMap: false }), { jsx: { mode: "preserve" } });
+        expect(noMap).to.deep.equal({ code: result.code });
+        expect("map" in noMap).equals(false);
+
+        // Not when it is not set
+        [ { jsx: false }, {}, undefined ].forEach((rawOptions) => {
+            expect(transformWith(rollupPreProc({ definitions: {} }), rawOptions).map, JSON.stringify(rawOptions)).equals(null);
+        });
+
+        // Each build reads it again (watch mode)
+        const plugin = rollupPreProc({ definitions: {} });
+        expect(transformWith(plugin, { jsx: "preserve" }).map !== null).equals(true);
+        expect(transformWith(plugin, {}).map).equals(null);
+    });
+
+    it("returns a source map when a commented out line ends with a CR only", () => {
+        // Rollup 4 and MagicString only count an LF as the end of a line, so the code after the CR
+        // (up to the next LF) was moved
+        const code = "function a() {\r// #ifdef DEBUG\rdebug();\r// #endif\rreturn used();\r}\n";
+        const result = callTransformIn("4.70.0", rollupPreProc({ definitions: {} }), code, "/src/my-file.ts");
+        expect(result.code).equals("function a() {\r// #ifdef DEBUG\r//#:(!DEBUG) debug();\r// #endif\rreturn used();\r}\n");
+        expect(originalPosition(result.map, findPosition(result.code, "used()", LF_LINE_END))).to.deep.equal(sourcePosition(0, code, "used()", LF_LINE_END));
+
+        // Without source maps the map is left out
+        const noMap = callTransformIn("4.70.0", rollupPreProc({ definitions: {}, sourceMap: false }), code, "/src/my-file.ts");
+        expect(noMap).to.deep.equal({ code: result.code });
+        expect("map" in noMap).equals(false);
+
+        // Not when the line ends with a CR LF or an LF
+        [ "\r\n", "\n" ].forEach((lineEnd) => {
+            const other = code.replace(/\r/g, lineEnd);
+            expect(callTransformIn("4.70.0", rollupPreProc({ definitions: {} }), other, "/src/my-file.ts"), JSON.stringify(lineEnd)).to.deep.equal({
+                code: result.code.replace(/\r/g, lineEnd),
+                map: null
+            });
+        });
+
+        // Nor when only another line (that is not commented out) ends with a CR
+        const crOther = "function a() {\r// #ifdef DEBUG\ndebug();\n// #endif\nreturn used();\r}\n";
+        expect(callTransformIn("4.70.0", rollupPreProc({ definitions: {} }), crOther, "/src/my-file.ts").map).equals(null);
+
+        // Nor with Rollup 5.0.3 or later, which also counts the CR as the end of a line, so no code was moved
+        [ undefined, false ].forEach((sourceMap) => {
+            [ "5.0.3", "5.0.10", "5.1.0", "5.2.1" ].forEach((version) => {
+                expect(callTransformIn(version, rollupPreProc({ definitions: {}, sourceMap }), code, "/src/my-file.ts"), version + ": " + sourceMap).to.deep.equal({
+                    code: result.code,
+                    map: null
+                });
+            });
+            [ "5.0.0", "5.0.2" ].forEach((version) => {
+                expect(callTransformIn(version, rollupPreProc({ definitions: {}, sourceMap }), code, "/src/my-file.ts"), version + ": " + sourceMap)
+                    .to.deep.equal(sourceMap === false ? noMap : result);
+            });
+        });
+    });
+
+    it("counts the lines of the source map as the version of rollup does", () => {
+        // Rollup 5.0.3 and later also count a CR, a line separator and a paragraph separator as the end of
+        // a line, while the earlier versions only count an LF
+        const lines = [ "start1('a b');", "// #ifdef DEBUG", "debug2();", "// #else", "other3();", "// #endif", "//#:(!A) rest4(); rest5();", "last6(); last7();", "" ];
+        const codes = [ "\n", "\r\n", "\r" ].map((lineEnd) => lines.join(lineEnd));
+        codes.push(lines.map((line, idx) => line + (idx < lines.length - 1 ? [ "\r", "\n", "\r\n" ][idx % 3] : "")).join(""));
+        codes.push(codes[0].replace("a b", "a\u2028b\u2029c"));
+        codes.push(codes[2].replace("a b", "a\u2028b\u2029c"));
+
+        codes.forEach((code) => {
+            [ false, true ].forEach((removeExcluded) => {
+                const results = [ "4.70.0", "5.0.2", "5.0.3", "5.2.1" ].map((version) => {
+                    const name = version + ", " + removeExcluded + ": " + JSON.stringify(code);
+                    const lineEnd = getLineEnd(version);
+                    const result = callTransformIn(version, rollupPreProc({ definitions: {}, removeExcluded }), code, "/src/my-file.ts");
+                    [ "start1", "other3", "rest4", "rest5", "last6", "last7" ].forEach((text) => {
+                        expect(originalPosition(result.map, findPosition(result.code, text, lineEnd)), name + ": " + text).to.deep.equal(sourcePosition(0, code, text, lineEnd));
+                    });
+
+                    // The map has the original source
+                    expect(result.map.sources, name).to.deep.equal([ "/src/my-file.ts" ]);
+                    expect(result.map.sourcesContent, name).to.deep.equal([ code ]);
+                    return result;
+                });
+
+                // Only the map depends on the version, and only when the code has another end of a line
+                results.forEach((result) => {
+                    expect(result.code).equals(results[0].code);
+                });
+                expect(results[1].map).to.deep.equal(results[0].map);
+                expect(results[3].map).to.deep.equal(results[2].map);
+                expect(results[2].map.mappings === results[0].map.mappings, JSON.stringify(code)).equals(!/\r(?!\n)|\u2028/.test(code));
+            });
+        });
+    });
+
+    it("counts a CR and an LF that are joined by removing the text between them as one end of a line", () => {
+        const codes = [
+            // Removed lines, and restored lines that are empty
+            "u1();\r// #define X\n\nu2(); u3();\nu4();\n",
+            "u1();\r// #define X\r// #define Y\n// #undef Y\r\n\nu2(); u3();\ru4();\n",
+            "u1();\r//#: \nu2(); u3();\nu4();\n",
+            "//#: u1();\r//#: \n//#: u2(); u3();\r//#:\nu4();\n",
+            // After a line that is commented out, which adds text
+            "// #ifdef NOPE\nu0();\n// #endif\nu1();\r//#: \nu2(); u3();\nu4();\n",
+            // Followed by another line that is removed
+            "u1();\r// #ifdef NOPE\n\n// #endif\nu2(); u3();\nu4();\n",
+            // Not joined
+            "u1();\r// #define X\r\n\r\nu2(); u3();\n//#: \nu4();\n",
+            "u1();\r// #define X\n\ru2(); u3();\r\ru4();\n",
+            "\r// #define X\n\nu1(); u2();\r//#: u3();\nu4();\n"
+        ];
+        codes.forEach((code) => {
+            [ false, true ].forEach((removeExcluded) => {
+                [ "4.70.0", "5.0.2", "5.0.3", "5.2.1" ].forEach((version) => {
+                    const lineEnd = getLineEnd(version);
+                    const result = callTransformIn(version, rollupPreProc({ definitions: {}, removeExcluded }), code, "/src/my-file.ts");
+                    if (result && result.map) {
+                        [ "u1", "u2", "u3", "u4" ].forEach((text) => {
+                            const name = version + ", " + removeExcluded + ": " + text + " in " + JSON.stringify(code);
+                            expect(originalPosition(result.map, findPosition(result.code, text, lineEnd)), name).to.deep.equal(sourcePosition(0, code, text, lineEnd));
+                        });
+                        expect(result.map.sourcesContent).to.deep.equal([ code ]);
+                    } else {
+                        // Only when no code is moved
+                        expect(removeExcluded || code.indexOf("//#:") >= 0, version + ": " + JSON.stringify(code)).equals(false);
+                    }
+                });
+            });
         });
     });
 
@@ -399,6 +624,33 @@ describe("rollupPreProc - renderChunk hook", () => {
         const code = "// #ifdef DEBUG\nconst x = 1;\n// #endif\n";
         const result = callRenderChunk(plugin, code, "bundle.js");
         expect(result).equals(null);
+    });
+
+    it("counts the lines of the source map of a chunk as the version of rollup does", () => {
+        const plugin = rollupPreProc({ definitions: {}, processBundle: true });
+        const code = "a1('\u2028');\r// #ifdef DEBUG\r//#:(!DEBUG) debug();\r// #endif\rb2(); c3();\n";
+        [ "4.70.0", "5.0.2", "5.0.3", "5.2.1" ].forEach((rollupVersion) => {
+            const lineEnd = getLineEnd(rollupVersion);
+            const result = (plugin.renderChunk as Function).call({ meta: { rollupVersion } }, code, { fileName: "bundle.js" }, { sourcemap: true });
+            expect(result.code).equals("a1('\u2028');\rb2(); c3();\n");
+            expect(result.map.sourcesContent).to.deep.equal([ code ]);
+            [ "a1", "b2", "c3" ].forEach((text) => {
+                expect(originalPosition(result.map, findPosition(result.code, text, lineEnd)), rollupVersion + ": " + text).to.deep.equal(sourcePosition(0, code, text, lineEnd));
+            });
+        });
+    });
+
+    it("counts a CR and an LF that are joined in a chunk as one end of a line", () => {
+        const plugin = rollupPreProc({ definitions: {}, processBundle: true });
+        const code = "a1();\r// #ifdef DEBUG\n//#:(!DEBUG) debug();\r// #endif\n\nb2(); c3();\nd4();\n";
+        [ "4.70.0", "5.0.2", "5.0.3", "5.2.1" ].forEach((rollupVersion) => {
+            const lineEnd = getLineEnd(rollupVersion);
+            const result = (plugin.renderChunk as Function).call({ meta: { rollupVersion } }, code, { fileName: "bundle.js" }, { sourcemap: true });
+            expect(result.code).equals("a1();\r\nb2(); c3();\nd4();\n");
+            [ "a1", "b2", "c3", "d4" ].forEach((text) => {
+                expect(originalPosition(result.map, findPosition(result.code, text, lineEnd)), rollupVersion + ": " + text).to.deep.equal(sourcePosition(0, code, text, lineEnd));
+            });
+        });
     });
 
     it("removes the commented out lines and directive lines when processBundle is true", () => {
@@ -968,6 +1220,16 @@ describe("rollupPreProc - sourceGroup", function () {
         (plugin.buildEnd as Function).call(ctx);
         expect(ctx.warnings).to.deep.equal([ message ]);
 
+        // Also in each build of a tool that only calls the options hook before the first one
+        (plugin.options as any).handler.call({}, {});
+        [ "lib/src/a.ts", "out/a.js", "lib/src/a.ts", "out/a.js" ].forEach((name) => {
+            ctx = createContext();
+            (plugin.buildStart as Function).call(ctx, {});
+            (plugin.moduleParsed as Function).call(ctx, { id: path.join(root, name) });
+            (plugin.buildEnd as Function).call(ctx);
+            expect(ctx.warnings).to.deep.equal(name === "out/a.js" ? [ message ] : []);
+        });
+
         // A module of the group that the default include does not match, such as a JSON module
         ctx = createContext();
         (plugin.buildStart as Function).call(ctx, {});
@@ -1074,13 +1336,13 @@ describe("rollupPreProc - cached modules", () => {
     }
 
     /**
-     * Transforms the modules in a build with the options, and returns the meta-data that rollup keeps
-     * in its cache for each of them.
+     * Transforms the modules in a build with the options (and rollup's input options), and returns the
+     * meta-data that rollup keeps in its cache for each of them.
      */
-    function buildMeta(options: IRollupPreProcOptions, ids: string[]): { [id: string]: { [name: string]: any } } {
+    function buildMeta(options: IRollupPreProcOptions, ids: string[], inputOptions: { jsx?: unknown } = {}): { [id: string]: { [name: string]: any } } {
         const plugin = rollupPreProc(options);
         const ctx = createContext();
-        (plugin.buildStart as Function).call(ctx, {});
+        (plugin.buildStart as Function).call(ctx, inputOptions);
         const metas: { [id: string]: { [name: string]: any } } = {};
         ids.forEach((id) => {
             (plugin.transform as Function).call(ctx, code, id);
@@ -1091,12 +1353,12 @@ describe("rollupPreProc - cached modules", () => {
     }
 
     /**
-     * Returns what the plugin answers in a build with the options, for a module restored from the cache
-     * with the meta-data.
+     * Returns what the plugin answers in a build with the options (and rollup's input options), for a
+     * module restored from the cache with the meta-data.
      */
-    function shouldTransform(options: IRollupPreProcOptions, id: string, meta: { [name: string]: any }): boolean | null {
+    function shouldTransform(options: IRollupPreProcOptions, id: string, meta: { [name: string]: any }, inputOptions: { jsx?: unknown } = {}): boolean | null {
         const plugin = rollupPreProc(options);
-        (plugin.buildStart as Function).call({}, {});
+        (plugin.buildStart as Function).call({}, inputOptions);
         return (plugin.shouldTransformCachedModule as any).handler.call({}, { id, meta, code });
     }
 
@@ -1182,6 +1444,63 @@ describe("rollupPreProc - cached modules", () => {
         expect(shouldTransform({ definitions: { DEBUG: true } }, "/src/a.ts", undefined)).equals(true);
     });
 
+    it("transforms a cached module again when the build has another jsx option", () => {
+        // Rollup's jsx option changes the source map of a module that is not a .jsx or .tsx module (see
+        // transformCode)
+        const options: IRollupPreProcOptions = { definitions: { DEBUG: true } };
+        const plain = buildMeta(options, [ "/src/a.js" ])["/src/a.js"];
+        const jsx = buildMeta(options, [ "/src/a.js" ], { jsx: "preserve" })["/src/a.js"];
+        expect(jsx).not.to.deep.equal(plain);
+        expect(buildMeta(options, [ "/src/a.js" ], { jsx: { mode: "preserve" } })["/src/a.js"]).to.deep.equal(jsx);
+        expect(buildMeta(options, [ "/src/a.js" ], { jsx: false })["/src/a.js"]).to.deep.equal(plain);
+
+        expect(shouldTransform(options, "/src/a.js", plain)).equals(null);
+        expect(shouldTransform(options, "/src/a.js", plain, { jsx: "preserve" })).equals(true);
+        expect(shouldTransform(options, "/src/a.js", jsx, { jsx: "preserve" })).equals(null);
+        expect(shouldTransform(options, "/src/a.js", jsx)).equals(true);
+        expect(shouldTransform(options, "/src/a.js", jsx, { jsx: false })).equals(true);
+
+        // Also for a module that is transformed after the options hook, but before the buildStart hook
+        // (such as one that an earlier plugin loads in its buildStart hook), and in each build of a plugin
+        const plugin = rollupPreProc(options);
+        const ctx = createContext();
+        const transformIn = (rawOptions: { jsx?: unknown }) => {
+            (plugin.options as any).handler.call({}, rawOptions);
+            (plugin.transform as Function).call(ctx, code, "/src/a.js");
+            return JSON.parse(JSON.stringify(ctx.getModuleInfo("/src/a.js").meta));
+        };
+        expect(transformIn({ jsx: "preserve" })).to.deep.equal(jsx);
+        expect(transformIn({})).to.deep.equal(plain);
+        expect(transformIn({ jsx: "preserve" })).to.deep.equal(jsx);
+    });
+
+    it("transforms a cached module whose code it changed again when rollup-plugin-typescript2 is listed after it", () => {
+        // As rollup-plugin-typescript2 reads the modules that are not transformed again from disk
+        const rpt2 = { name: "rpt2" };
+        const other = { name: "other" };
+        const plugin = rollupPreProc({ definitions: {} });
+        const isTransformed = (thePlugin: any, before: any[], after: any[], meta: object): boolean | null => {
+            (thePlugin.buildStart as Function).call({}, { plugins: [ ...before, thePlugin, ...after ] });
+            return thePlugin.shouldTransformCachedModule.handler.call({}, { id: "/src/a.ts", meta, code });
+        };
+
+        const changed = buildMeta({ definitions: {} }, [ "/src/a.ts" ])["/src/a.ts"];
+        expect(isTransformed(plugin, [], [ rpt2 ], changed)).equals(true);
+        expect(isTransformed(plugin, [ null, other ], [ false, other, rpt2 ], changed)).equals(true);
+
+        // Not in a build without it, or when it is listed first (it then gets the code of the file on disk),
+        // also not when an earlier build of the plugin had it
+        expect(isTransformed(plugin, [], [], changed)).equals(null);
+        expect(isTransformed(plugin, [ other ], [ other ], changed)).equals(null);
+        expect(isTransformed(plugin, [ rpt2 ], [ other ], changed)).equals(null);
+        expect(isTransformed(plugin, [], [ rpt2 ], changed)).equals(true);
+
+        // Not for a module whose code is the same as on disk, or that is not processed
+        const included = buildMeta({ definitions: { DEBUG: true } }, [ "/src/a.ts" ])["/src/a.ts"];
+        expect(isTransformed(rollupPreProc({ definitions: { DEBUG: true } }), [], [ rpt2 ], included)).equals(null);
+        expect(isTransformed(rollupPreProc({ definitions: {}, include: "**/*.js" }), [], [ rpt2 ], {})).equals(null);
+    });
+
     it("always transforms a cached module again when the definitions cannot be written as text", () => {
         // Two functions with the same text may return different values
         const createDefs = (mode: string) => ({ isMode: (value: string) => value === mode });
@@ -1207,11 +1526,13 @@ describe("rollupPreProc - cached modules", () => {
     });
 
     it("keys the definitions with the values that JSON leaves out or writes as another value", () => {
-        const key = (defs: { [name: string]: any }, removeExcluded = false, sourceMap = true) => getTransformKey({ defs }, removeExcluded, sourceMap);
+        const key = (defs: { [name: string]: any }, removeExcluded = false, sourceMap = true, jsx = false) => getTransformKey({ defs }, removeExcluded, sourceMap, jsx);
         expect(key({ A: 1, B: "x" })).equals(key({ A: 1, B: "x" }));
         expect(key({ A: 1 })).not.equals(key({ A: "1" }));
         expect(key({ A: 1 })).not.equals(key({ A: 1 }, true));
         expect(key({ A: 1 })).not.equals(key({ A: 1 }, false, false));
+        expect(key({ A: 1 })).not.equals(key({ A: 1 }, false, true, true));
+        expect(key({ A: 1 }, false, false, true)).not.equals(key({ A: 1 }, false, false));
         expect(key({ A: undefined })).not.equals(key({}));
         expect(key({ A: { b: undefined } })).not.equals(key({ A: {} }));
         expect(key({ A: [ 1, undefined ] })).not.equals(key({ A: [ 1, null ] }));
@@ -1292,7 +1613,7 @@ describe("rollupPreProc - cached modules", () => {
         plugins.forEach((plugin) => (plugin.buildStart as Function).call(ctx, { plugins: [ { name: "other" } ].concat(copies) }));
         plugins.forEach((plugin) => (plugin.transform as Function).call(ctx, code, "/src/a.ts"));
         const meta = ctx.getModuleInfo("/src/a.ts").meta;
-        expect(Object.keys(meta["rollup-pre-proc"])).to.deep.equal([ "0", "1" ]);
+        expect(Object.keys(meta["rollup-pre-proc"])).to.deep.equal([ "0", "1", "changed" ]);
         plugins.forEach((plugin) => {
             expect((plugin.shouldTransformCachedModule as any).handler.call({}, { id: "/src/a.ts", meta, code })).equals(null);
         });
@@ -1391,6 +1712,30 @@ describe("rollupPreProc - config file per build", function () {
         expect((plugin.transform as Function).call(ctx, code, path.join(root, "tools/a.ts")).code).equals("// #ifdef DEBUG\n//#:(!DEBUG) const x = 1;\n// #endif\n");
     });
 
+    it("transforms a cached module again when the config file changes between the builds of a plugin", () => {
+        const plugin = rollupPreProc({ configFile: "preproc.json", cwd: root, definitionGroups: "dbg" });
+        const id = path.join(root, "lib/src/a.ts");
+        const buildMeta = (definitions: object) => {
+            writeConfig(root, { definitions: { dbg: definitions } });
+            const info = { id, meta: {} };
+            const ctx = { getModuleInfo: () => info };
+            (plugin.buildStart as Function).call(ctx, {});
+            (plugin.transform as Function).call(ctx, code, id);
+            return info.meta;
+        };
+        const isTransformed = (meta: object) => (plugin.shouldTransformCachedModule as any).handler.call({}, { id, meta, code });
+
+        const first = buildMeta({ });
+        expect(isTransformed(first)).equals(null);
+
+        const second = buildMeta({ DEBUG: true });
+        expect(isTransformed(second)).equals(null);
+        expect(isTransformed(first)).equals(true);
+
+        expect(buildMeta({ })).to.deep.equal(first);
+        expect(isTransformed(second)).equals(true);
+    });
+
     it("re-reads the config file when it changes, without a new build", () => {
         // As in the Vite dev server, which only calls buildStart once
         const cfgFile = writeConfig(root, { definitions: { dbg: { } } });
@@ -1471,6 +1816,17 @@ describe("rollupPreProc - config file per build", function () {
         const ctx = createContext();
         expect(() => (plugin.buildStart as Function).call(ctx, {})).throws("Unable to parse config file");
         expect(ctx.watched).to.deep.equal([ cfgFile ]);
+    });
+
+    it("adds the config file as a watch file when it is missing or invalid and a module is transformed before buildStart", () => {
+        // As when an earlier plugin loads a module in its buildStart hook, which then fails the build
+        const cfgFile = writeConfig(root, "{ \"definitions\": ");
+        [ [ "preproc.json", "Unable to parse config file" ], [ "missing.json", "Config file not found" ] ].forEach(([ configFile, message ]) => {
+            const plugin = rollupPreProc({ configFile, cwd: root });
+            const ctx = createContext();
+            expect(() => (plugin.transform as Function).call(ctx, code, path.join(root, "a.ts")), configFile).throws(message);
+            expect(ctx.watched, configFile).to.deep.equal([ path.join(path.dirname(cfgFile), configFile) ]);
+        });
     });
 
     it("does not read or watch the config file when processFiles is false", () => {

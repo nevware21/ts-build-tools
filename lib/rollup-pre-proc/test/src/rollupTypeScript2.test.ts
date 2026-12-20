@@ -9,7 +9,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { expect } from "@nevware21/tripwire";
-import { rollup, Plugin, RollupLog } from "rollup";
+import { rollup, Plugin, RollupCache, RollupLog } from "rollup";
 import typescript from "rollup-plugin-typescript2";
 import { processSource, rollupPreProc } from "../../src/index";
 import { createTempDir, findPosition, originalPosition, removeTempDir, sourcePosition } from "./testUtils";
@@ -22,6 +22,16 @@ interface IBuildResult {
     code: string;
     map: any;
     warnings: RollupLog[];
+
+    /**
+     * The declaration file of the main.ts module, when the tsconfig.json has `declaration` set.
+     */
+    dts?: string;
+
+    /**
+     * The cache of the build, for a later build.
+     */
+    cache?: RollupCache;
 }
 
 /**
@@ -36,18 +46,20 @@ function writeFiles(dir: string, files: { [name: string]: string }) {
     });
 }
 
-function build(dir: string, plugins: Plugin[]): Promise<IBuildResult> {
+function build(dir: string, plugins: Plugin[], cache?: RollupCache): Promise<IBuildResult> {
     const warnings: RollupLog[] = [];
     return rollup({
         input: path.join(dir, "src", "main.ts"),
         plugins,
+        cache,
         onwarn: (warning) => {
             warnings.push(warning);
         }
     }).then((bundle) => {
         return bundle.generate({ format: "es", sourcemap: true }).then((output) => {
             return bundle.close().then(() => {
-                return { code: output.output[0].code, map: output.output[0].map, warnings };
+                const dts = output.output.filter((file) => /main\.d\.ts$/.test(file.fileName))[0];
+                return { code: output.output[0].code, map: output.output[0].map, warnings, dts: dts && String((dts as any).source), cache: bundle.cache };
             });
         });
     });
@@ -159,6 +171,73 @@ describe("rollup build with rollup-plugin-typescript2", function () {
                     "}",
                     "export { run };"
                 ]);
+            });
+        });
+    });
+
+    describe("modules restored from the cache of an earlier build", () => {
+        // The branches of mode.ts declare the same name, and log.ts calls a function that does not exist, so
+        // neither of them compiles with all of its blocks (as it is on disk)
+        const files = {
+            "src/main.ts": "import { mode } from \"./mode\";\nimport { log } from \"./log\";\nimport { plain } from \"./plain\";\nexport const value = [ mode, log(), plain ];\n",
+            "src/mode.ts": "//# ifdef DEBUG\nexport const mode: string = \"debug\";\n//# else\nexport const mode: string = \"release\";\n//# endif\n",
+            "src/log.ts": "export function log(): number {\n    //# ifdef DEBUG\n    debugLog(\"log\");\n    //# endif\n    return 1;\n}\n",
+            "src/plain.ts": "//# ifndef DEBUG\nexport const plain = 2;\n//# endif\n"
+        };
+
+        // Lists the modules that each build transforms
+        let transformed: string[];
+        const spy: Plugin = {
+            name: "spy",
+            transform: (code, id) => {
+                transformed.push(path.basename(id));
+                return null;
+            }
+        };
+
+        beforeEach(() => {
+            transformed = [];
+            writeFiles(dir, files);
+        });
+
+        it("are type checked without their excluded blocks", () => {
+            // With a new plugin for each build, and with the same ones
+            const plugins = () => [ rollupPreProc({ definitions: {} }), spy, rpt2() ];
+            const same = plugins();
+            return build(dir, same).then((first) => {
+                expect(first.warnings).to.deep.equal([]);
+                expect(transformed.sort()).to.deep.equal([ "log.ts", "main.ts", "mode.ts", "plain.ts" ]);
+                expect(codeLines(first.code)).contains("const mode = \"release\";");
+
+                transformed = [];
+                return build(dir, plugins(), first.cache).then((second) => {
+                    expect(second.warnings).to.deep.equal([]);
+                    expect(second.code).equals(first.code);
+
+                    // Only the modules whose code the plugin changed are transformed again
+                    expect(transformed.sort()).to.deep.equal([ "log.ts", "mode.ts" ]);
+
+                    transformed = [];
+                    return build(dir, same, second.cache);
+                }).then((third) => {
+                    expect(third.warnings).to.deep.equal([]);
+                    expect(third.code).equals(first.code);
+                    expect(transformed.sort()).to.deep.equal([ "log.ts", "mode.ts" ]);
+                });
+            });
+        });
+
+        it("are type checked without their excluded blocks when only one of several rollup-pre-proc plugins changes them", () => {
+            const plugins = () => [ rollupPreProc({ definitions: {}, include: "**/log.ts" }), rollupPreProc({ definitions: {}, exclude: "**/log.ts", removeExcluded: true }), spy, rpt2() ];
+            return build(dir, plugins()).then((first) => {
+                transformed = [];
+                return build(dir, plugins(), first.cache).then((second) => {
+                    expect(second.warnings).to.deep.equal([]);
+                    expect(second.code).equals(first.code);
+
+                    // removeExcluded also removes the directive lines, so it also changes plain.ts
+                    expect(transformed.sort()).to.deep.equal([ "log.ts", "mode.ts", "plain.ts" ]);
+                });
             });
         });
     });
@@ -291,6 +370,88 @@ describe("rollup build with rollup-plugin-typescript2", function () {
         it("fails the build when rollup-plugin-typescript2 is listed first, as the restored code is still TypeScript", () => {
             return expectBuildError(build(dir, [ rpt2(), rollupPreProc({ definitions: { DEBUG: true } }) ]), (err) => {
                 expect(err.code).equals("PARSE_ERROR");
+            });
+        });
+    });
+
+    describe("an excluded declaration that has the @internal tag, with the stripInternal option", () => {
+        // TypeScript leaves out a declaration when any of the comments in front of it has the text of the tag
+        const main =
+            "//# ifdef DEBUG\n" +
+            "/**\n" +
+            " * Writes the state\n" +
+            " * @internal\n" +
+            " */\n" +
+            "export function dump(): void {}\n" +
+            "//# endif\n" +
+            "export function run(): void {}\n" +
+            "\n" +
+            "export interface IOptions {\n" +
+            "    //# ifdef DEBUG\n" +
+            "    /** @internal */\n" +
+            "    trace: boolean;\n" +
+            "    //# endif\n" +
+            "    name: string;\n" +
+            "}\n" +
+            "\n" +
+            "//# ifdef DEBUG\n" +
+            "import \"@internal/debug\";\n" +
+            "//# endif\n" +
+            "export const version: number = 1;\n";
+
+        // The file as the ts-preproc CLI leaves it when DEBUG is not defined, and as version 0.1.5 left it, which
+        // did not encode the lines
+        const cliMain = processSource(main, { definitions: {} }).code;
+        const cliMain015 = cliMain.replace(/%40/g, "@").replace(/\(%!/g, "(!");
+
+        // Without the comments
+        const declarations = (result: IBuildResult) => codeLines(result.dts.replace(/\/\*[^]*?\*\//g, ""));
+
+        const expected = [
+            "export declare function run(): void;",
+            "export interface IOptions {",
+            "name: string;",
+            "}",
+            "export declare const version: number;"
+        ];
+
+        function buildAll(plugins: () => Plugin[], check: (result: IBuildResult, source: string) => void): Promise<void> {
+            return [ main, cliMain, cliMain015 ].reduce((promise: Promise<void>, source) => {
+                return promise.then(() => {
+                    writeFiles(dir, { "src/main.ts": source });
+                    return build(dir, plugins());
+                }).then((result) => {
+                    expect(result.warnings).to.deep.equal([]);
+                    check(result, source);
+                });
+            }, Promise.resolve());
+        }
+
+        beforeEach(() => {
+            writeFiles(dir, {
+                "tsconfig.json": JSON.stringify({
+                    compilerOptions: { target: "ES2017", module: "ESNext", moduleResolution: "node", strict: true, declaration: true, stripInternal: true },
+                    include: [ "src/**/*.ts" ]
+                }, null, 2)
+            });
+        });
+
+        it("does not remove the declaration that follows it from the declaration file", () => {
+            return buildAll(() => [ rollupPreProc({ definitions: {} }), rpt2() ], (result, source) => {
+                expect(declarations(result), source).to.deep.equal(expected);
+            }).then(() => buildAll(() => [ rollupPreProc({ definitions: {}, removeExcluded: true }), rpt2() ], (result, source) => {
+                expect(declarations(result), source).to.deep.equal(expected);
+            }));
+        });
+
+        it("is still internal when a later rollup-pre-proc plugin restores it", () => {
+            const plugins = () => [ rollupPreProc({ definitions: {} }), rollupPreProc({ definitions: { DEBUG: true } }), rpt2() ];
+            const external: Plugin = { name: "external", resolveId: (source) => source === "@internal/debug" ? { id: source, external: true } : null };
+            return buildAll(() => [ external, ...plugins() ], (result, source) => {
+                expect(codeLines(result.code), source).contains("import '@internal/debug';");
+                expect(codeLines(result.code), source).contains("function dump() { }");
+                expect(declarations(result).filter((line) => /dump|trace/.test(line)), source).to.deep.equal([]);
+                expect(declarations(result), source).contains("export declare function run(): void;");
             });
         });
     });
