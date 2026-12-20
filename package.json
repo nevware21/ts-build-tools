@@ -79,10 +79,11 @@
         "grunt": "^1.6.2",
         "grunt-cli": "^1.5.0",
         "nyc": "^18.0.0",
-        "typedoc": "^0.26.2",
+        "typedoc": "^0.28.20",
         "typescript": "^4.9.5"
     },
     "overrides": {
         "@types/node": "~24.1.0"
     }
 }
+
