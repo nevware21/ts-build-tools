@@ -118,3 +118,4 @@ lib/*/LICENSE
 
 #ignore typedoc docs
 docs/**/typedoc/**
+/.offline-markdown-preview/remote-images
