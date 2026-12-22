@@ -66,7 +66,7 @@
         }
     ],
     "peerDependencies": {
-        "rollup": ">=3.0.0 <5.0.0"
+        "rollup": "^5.1.0"
     },
     "dependencies": {
         "@nevware21/ts-preproc": "0.1.5",
@@ -96,3 +96,4 @@
         "copyfiles": "^2.4.1"
     }
 }
+
