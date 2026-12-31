@@ -71,7 +71,7 @@
     "dependencies": {
         "@nevware21/ts-preproc": "0.1.5",
         "@rollup/pluginutils": "^5.0.0",
-        "magic-string": "^0.30.10"
+        "magic-string": "^1.4.5"
     },
     "devDependencies": {
         "@microsoft/api-extractor": "^7.34.4",
