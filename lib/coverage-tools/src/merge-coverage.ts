@@ -15,9 +15,9 @@ const istanbulReportGenerator = require("istanbul-reports");
 
 import * as fs from "fs";
 import * as path from "path";
-import { globbySync } from "globby";
+import { throwError } from "@nevware21/ts-utils";
 import { IMergeCoverageArgs } from "./interfaces/IMergeCoverageArgs";
-import { findPath, getJson, normalizeCoverageKeys } from "./utils";
+import { findFiles, findPath, getJson, getReportPath, isBelowFolder, normalizeCoverageKeys } from "./utils";
 
 export { IMergeCoverageArgs, normalizeCoverageKeys };
 
@@ -53,24 +53,44 @@ export function mergeCoverage(cfg: IMergeCoverageArgs) {
     }
 
     console.log(`Merging coverage files in ${rootPath} - [${fs.realpathSync(rootPath)}]`);
-    // Find any files named "coverage-final.json" (excluding any existing merged one)
-    // Normalize to forward slashes so the filter works correctly on Windows too
-    let jsonFiles = globbySync(`${rootPath}/**/coverage-final.json`)
-        .map((possibleFile: string) => possibleFile.replace(/\\/g, "/"))
-        .filter((possibleFile: string) => (possibleFile.indexOf("report") === -1 && possibleFile.indexOf("coverage/coverage-final.json") === -1));
+    if (!fs.statSync(rootPath).isDirectory()) {
+        throwError("!!! The coverage root [" + rootPath + "] is not a folder");
+    }
+
+    // Find any files named "coverage-final.json" (excluding those of a report and any existing merged one).
+    // Only the path below the coverage root is checked for a report, as the path of the root may also have
+    // "report" in it. Normalize to forward slashes so the filter works correctly on Windows too
+    const rootPrefix = rootPath.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
+    const mergedFile = rootPrefix + "coverage-final.json";
+    let foundFiles = findFiles(rootPath, "coverage-final.json")
+        .filter((possibleFile: string) => (possibleFile.indexOf("report") === -1 && possibleFile.indexOf("coverage/coverage-final.json") === -1))
+        .map((possibleFile: string) => rootPrefix + possibleFile);
+
+    // The one directly in the coverage root is the merged file of an earlier run (which is written there),
+    // unless it is the only one left, such as when a tool wrote its coverage there. It is never used when
+    // the coverage root is named "coverage" (also when it is passed as "."), which is the default one
+    let subFiles = foundFiles.filter((possibleFile: string) => possibleFile !== mergedFile);
+    let jsonFiles = subFiles.length || path.basename(path.resolve(rootPath)) === "coverage" ? subFiles : foundFiles;
 
     console.log(`Found ${jsonFiles.length} coverage files to merge:`);
     jsonFiles.forEach((file: string) => console.log(`  merging: ${file}`));
+    if (!jsonFiles.length) {
+        // Keep the merged file and the report of an earlier run, rather than replacing them with empty ones
+        console.error("!!! No coverage files to merge in [" + rootPath + "]");
+        return;
+    }
 
-    // Load the json blobs from the discovered .json files, normalizing path keys
-    // to forward slashes so that nyc (backslash) and karma-typescript (forward slash)
+    // Create an empty map and merge in the maps of all the discovered .json files, normalizing
+    // path keys to forward slashes so that nyc (backslash) and karma-typescript (forward slash)
     // entries are treated as the same file on Windows.
-    const jsonBlobs = jsonFiles.map((file: string) => normalizeCoverageKeys(getJson(file)));
-
-    // Create an empty map and merge in all the loaded maps
     let mergedMap = istanbulCoverage.createCoverageMap();
-    jsonBlobs.forEach((jsonBlob: any) => {
-        mergedMap.merge(istanbulCoverage.createCoverageMap(jsonBlob));
+    jsonFiles.forEach((file: string) => {
+        try {
+            mergedMap.merge(istanbulCoverage.createCoverageMap(normalizeCoverageKeys(getJson(file))));
+        } catch (e) {
+            // Such as a file that was not completely written
+            throwError("!!! Unable to merge the coverage file [" + file + "] - " + (e.message || e));
+        }
     });
 
     // Create an empty coverage summary and merge in a file coverage
@@ -82,12 +102,30 @@ export function mergeCoverage(cfg: IMergeCoverageArgs) {
         mergedSummary.merge(coverageSummary);
     });
 
-    // Generate the report
-    const reportGenerationContext = istanbulReport.createContext({
-        dir: `${rootPath}/report`,
-        defaultSummarizer: "nested",
-        coverageMap: mergedMap
+    // The report uses the path of each source file for its page (the merged file keeps the path as it is)
+    const reportMap = istanbulCoverage.createCoverageMap();
+    mergedMap.files().forEach((file: string) => {
+        reportMap.addFileCoverage({ ...mergedMap.fileCoverageFor(file).toJSON(), path: getReportPath(file) });
     });
+
+    // Generate the report
+    const reportFolder = rootPath.replace(/[\\/]+$/, "") + "/report";
+    const reportGenerationContext = istanbulReport.createContext({
+        dir: reportFolder,
+        defaultSummarizer: "nested",
+        coverageMap: reportMap
+    });
+
+    // Never write a page outside of the report folder, whatever the paths in the coverage files are
+    const writer = reportGenerationContext.writer;
+    const writeFile = writer.writeFile;
+    writer.writeFile = (file: string) => {
+        if (!isBelowFolder(reportFolder, file)) {
+            throwError("!!! The page [" + file + "] is not in the report folder [" + reportFolder + "]");
+        }
+
+        return writeFile.call(writer, file);
+    };
 
     // call execute to synchronously create and write the report to disk
     const report = istanbulReportGenerator.create("html-spa");
@@ -106,5 +144,5 @@ export function mergeCoverage(cfg: IMergeCoverageArgs) {
     }));
 
 
-    console.log(`Merged coverage generated in ${rootPath}/report`);
+    console.log(`Merged coverage generated in ${reportFolder}`);
 }

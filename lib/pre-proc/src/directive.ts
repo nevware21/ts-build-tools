@@ -29,8 +29,9 @@ const DIRECTIVE_LIKE_REGEX = /^\s*\/\/\s?#\s*([A-Za-z_$][\w$]*)/;
 const KNOWN_COMMENTS = ["region", "endregion", "sourceMappingURL", "sourceURL", "debugId", "allFunctionsCalledOnLoad"];
 
 /**
- * The annotations of the code for bundlers and minifiers, such as `#__PURE__` and
- * `#__NO_SIDE_EFFECTS__`, which are not reported either.
+ * The annotations of the code for bundlers and minifiers, such as `__PURE__` and `__NO_SIDE_EFFECTS__`
+ * after a `#`, which are not reported either. They are written here without the `#`, which rollup would
+ * read as an annotation of the code after this comment.
  */
 const ANNOTATION_REGEX = /^__[A-Z_]+__$/;
 
@@ -85,7 +86,7 @@ export function isDirective(line: string): boolean {
  * a supported directive, such as a misspelled `//#endfi`, so it can be reported. Returns `null`
  * for directives, for other lines, and for the comments used by other tools (`#region`,
  * `#endregion`, `# sourceMappingURL=`, `# sourceURL=`, `# debugId=`, `# allFunctionsCalledOnLoad` and
- * annotations such as `#__PURE__`).
+ * annotations such as `__PURE__` after a `#`).
  * @param line - The line to check, without its line ending.
  */
 export function getUnknownDirective(line: string): string | null {

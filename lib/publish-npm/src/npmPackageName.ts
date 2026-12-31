@@ -6,12 +6,11 @@
  * Licensed under the MIT license.
  */
 
-import * as fs from "fs";
 import { strReplace } from "@nevware21/ts-utils";
-import { removeJsonTrailingComma } from "./utils";
+import { readText, removeJsonTrailingComma } from "./utils";
 
 export function getNpmPackageName(packageJsonFile: string) {
-    var packageText = removeJsonTrailingComma(fs.readFileSync(packageJsonFile, "utf-8"));
+    var packageText = removeJsonTrailingComma(readText(packageJsonFile));
 
     let packageJson = JSON.parse(packageText);
     let packageName = packageJson.name;

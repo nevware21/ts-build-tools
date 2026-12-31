@@ -9,10 +9,10 @@
 import * as fs from "fs";
 import * as path from "path";
 import { expect } from "@nevware21/tripwire";
-import { rollup, Plugin, RollupCache } from "rollup";
+import { rollup, InputOptions, Plugin, RollupCache, VERSION } from "rollup";
 import { rollupPreProc } from "../../src/index";
 import { IRollupPreProcOptions } from "../../src/interfaces";
-import { createTempDir, decodeMappings, findPosition, originalPosition, removeTempDir, sourcePosition, writeConfig } from "./testUtils";
+import { ALL_LINE_ENDS, createTempDir, decodeMappings, findPosition, getLineEnd, originalPosition, removeTempDir, sourcePosition, writeConfig } from "./testUtils";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -25,6 +25,11 @@ interface IBuildResult {
 }
 
 const ROOT = path.resolve(__dirname, "virtual-src");
+
+/**
+ * What ends a line in the source maps of the version of rollup that runs the tests.
+ */
+const LINE_END = getLineEnd(VERSION);
 
 /**
  * Serves the modules (named relative to `root`) from memory, so the tests do not depend on files on disk.
@@ -47,10 +52,11 @@ function virtualModules(modules: { [name: string]: string }, root: string): Plug
     };
 }
 
-function build(modules: { [name: string]: string }, options: IRollupPreProcOptions, root = ROOT, input = "main.js"): Promise<IBuildResult> {
+function build(modules: { [name: string]: string }, options: IRollupPreProcOptions, root = ROOT, input = "main.js", inputOptions: InputOptions = {}, others: { before?: Plugin[], after?: Plugin[] } = {}): Promise<IBuildResult> {
     return rollup({
+        ...inputOptions,
         input: path.join(root, input),
-        plugins: [ virtualModules(modules, root), rollupPreProc(options) ],
+        plugins: [ virtualModules(modules, root), ...(others.before || []), rollupPreProc(options), ...(others.after || []) ],
         onwarn: () => { /* ignore */ }
     }).then((bundle) => {
         return bundle.generate({ format: "es", sourcemap: true }).then((output) => {
@@ -59,6 +65,25 @@ function build(modules: { [name: string]: string }, options: IRollupPreProcOptio
                 return { code: output.output[0].code, map: output.output[0].map, watchFiles };
             });
         });
+    });
+}
+
+/**
+ * Builds the modules with source maps and returns the plugins that rollup reported a broken source map for.
+ */
+function getBrokenMaps(modules: { [name: string]: string }, options: IRollupPreProcOptions, inputOptions: InputOptions = {}): Promise<string[]> {
+    const warnings: any[] = [];
+    return rollup({
+        ...inputOptions,
+        input: path.join(ROOT, "main.js"),
+        plugins: [ virtualModules(modules, ROOT), rollupPreProc(options) ],
+        onwarn: (warning) => {
+            warnings.push(warning);
+        }
+    }).then((bundle) => {
+        return bundle.generate({ format: "es", sourcemap: true }).then(() => bundle.close());
+    }).then(() => {
+        return warnings.filter((warning) => warning.code === "SOURCEMAP_BROKEN").map((warning) => warning.plugin);
     });
 }
 
@@ -176,20 +201,7 @@ describe("rollup build", function () {
     });
 
     it("reports the source map as broken when sourceMap is false, rather than keeping a map that no longer matches", () => {
-        const check = (options: IRollupPreProcOptions) => {
-            const warnings: any[] = [];
-            return rollup({
-                input: path.join(ROOT, "main.js"),
-                plugins: [ virtualModules(modules, ROOT), rollupPreProc(options) ],
-                onwarn: (warning) => {
-                    warnings.push(warning);
-                }
-            }).then((bundle) => {
-                return bundle.generate({ format: "es", sourcemap: true }).then(() => bundle.close());
-            }).then(() => {
-                return warnings.filter((warning) => warning.code === "SOURCEMAP_BROKEN").map((warning) => warning.plugin);
-            });
-        };
+        const check = (options: IRollupPreProcOptions) => getBrokenMaps(modules, options);
 
         return check({ definitions: { PRODUCTION: true }, removeExcluded: true, sourceMap: false }).then((broken) => {
             expect(broken.length > 0).equals(true);
@@ -297,6 +309,181 @@ describe("rollup build", function () {
         });
     });
 
+    it("maps the code after a commented out line that ends with a CR only", () => {
+        // Which only Rollup 5.0.3 and later count as the end of a line in the source maps
+        const code =
+            "export function a() {\r" +
+            "    // #ifdef DEBUG\r" +
+            "    debug();\r" +
+            "    // #endif\r" +
+            "    return used(1);\r" +
+            "}\n" +
+            "export const b = used(2);\n";
+        return build({ "main.js": code }, { definitions: {} }).then((result) => {
+            expect(result.code).contains("    //#:(!DEBUG) debug();\r");
+            [ "used(1)", "used(2)" ].forEach((text) => {
+                expect(originalPosition(result.map, findPosition(result.code, text, LINE_END)), text).to.deep.equal(sourcePosition(0, code, text, LINE_END));
+            });
+        });
+    });
+
+    it("maps the code of a module that has other ends of a line than an LF when code is moved", () => {
+        const code =
+            "export function a() {\r" +
+            "    // #ifdef DEBUG\r" +
+            "    debug();\r" +
+            "    // #endif\r" +
+            "    //#:(!A) used(1);\r\n" +
+            "    return used('\u2028', used(2));\r" +
+            "}\n" +
+            "export const b = used(3);\n";
+        const texts = [ "used(1)", "used(2)", "used(3)" ];
+        const optionsList: IRollupPreProcOptions[] = [ { definitions: {} }, { definitions: {}, removeExcluded: true }, { definitions: {}, processBundle: true } ];
+        return optionsList.reduce((promise: Promise<any>, options) => {
+            return promise.then(() => build({ "main.js": code }, options)).then((result) => {
+                expect(result.code.indexOf("debug()") >= 0, JSON.stringify(options)).equals(!options.removeExcluded && !options.processBundle);
+                texts.forEach((text) => {
+                    expect(originalPosition(result.map, findPosition(result.code, text, LINE_END)), JSON.stringify(options) + ": " + text).to.deep.equal(sourcePosition(0, code, text, LINE_END));
+                });
+                expect(result.map.sourcesContent).to.deep.equal([ code ]);
+            });
+        }, Promise.resolve());
+    });
+
+    it("keeps the code that follows a commented out line that has an annotation", () => {
+        // Rollup reads the annotations in any comment, and applies them to the code that follows it
+        const codes: string[][] = [
+            [ "export function run(app) {\n// #ifdef DEBUG\n    const log = /*#__PURE__*/ debug(app);\n// #endif\n    app.start();\n    return app;\n}\n", "app.start();" ],
+            [ "// #ifdef DEBUG\nconst log = /* @__PURE__ */ debug();\n// #endif\n\n// a comment\nnew Widget();\nexport const a = 1;\n", "new Widget();" ],
+            [ "// #ifdef DEBUG\n// #__PURE__\n// #endif\nstart();\nexport const a = 1;\n", "start();" ],
+            [ "// #ifdef DEBUG\n/*#__NO_SIDE_EFFECTS__*/ function debug() {}\n// #endif\nfunction run() { start(); }\nrun();\nexport const a = 1;\n", "\nrun();" ]
+        ];
+        return codes.reduce((promise: Promise<any>, [ code, text ]) => {
+            // Also of a line that an earlier version of the ts-preproc CLI commented out, which it did not encode
+            const cliCode = code.replace(/(\/\/ #ifdef DEBUG\n\s*)/, "$1//#:(!DEBUG) ");
+            return [ code, cliCode ].reduce((next, source) => {
+                return next.then(() => build({ "main.js": source }, { definitions: {} })).then((result) => {
+                    expect(result.code, source).contains(text);
+                    expect(originalPosition(result.map, findPosition(result.code, text.trim())), source).to.deep.equal(sourcePosition(0, source, text.trim()));
+                });
+            }, promise);
+        }, Promise.resolve());
+    });
+
+    it("keeps the annotations of a line that one rollup-pre-proc plugin comments out and a later one restores", () => {
+        const code = "// #ifdef DEBUG\n/*#__PURE__*/ unused(1); used(\"#__PURE__\"); /*#__PURE__*/ unused(2);\n// #endif\nexport const a = 1;\n";
+        return build({ "main.js": code }, { definitions: { DEBUG: true } }, ROOT, "main.js", {}, { before: [ rollupPreProc({ definitions: {} }) ] }).then((result) => {
+            expect(result.code).contains("used(\"#__PURE__\");");
+            expect(result.code).not.contains("unused(");
+            expect(originalPosition(result.map, findPosition(result.code, "(\"#__PURE__"))).to.deep.equal(sourcePosition(0, code, "(\"#__PURE__"));
+        });
+    });
+
+    it("maps the code of a line that one rollup-pre-proc plugin comments out and a later one restores", () => {
+        const code =
+            "export const a = 1;\n" +
+            "// #ifdef DEBUG\n" +
+            "export const b = first(second());\n" +
+            "// #endif\n" +
+            "export const c = third();\n";
+        const optionsList: IRollupPreProcOptions[] = [ { definitions: { DEBUG: true } }, { definitions: { DEBUG: true }, removeExcluded: true } ];
+        return optionsList.reduce((promise: Promise<any>, options) => {
+            return promise.then(() => build({ "main.js": code }, options, ROOT, "main.js", {}, { before: [ rollupPreProc({ definitions: {} }) ] })).then((result) => {
+                expect(result.code, JSON.stringify(options)).contains("\nconst b = first(second());\n");
+                [ "first(", "second(", "third(" ].forEach((text) => {
+                    expect(originalPosition(result.map, findPosition(result.code, text)), JSON.stringify(options) + ": " + text).to.deep.equal(sourcePosition(0, code, text));
+                });
+                expect(result.map.sourcesContent).to.deep.equal([ code ]);
+            });
+        }, Promise.resolve());
+    });
+
+    it("maps the code of a commented out line of JSX in a .js module when rollup's jsx option is set", () => {
+        // The text of JSX has no comments, so the code of the commented out line is still used
+        const code =
+            "export const page = <div>\n" +
+            "// #ifdef DEBUG\n" +
+            "{debug()} {used(1)}\n" +
+            "// #endif\n" +
+            "{used(2)}</div>;\n";
+        return build({ "main.js": code }, { definitions: {} }, ROOT, "main.js", { jsx: "preserve" }).then((result) => {
+            expect(result.code).contains("//#:(!DEBUG) {debug()} {used(1)}");
+            [ "used(1)", "used(2)" ].forEach((text) => {
+                expect(originalPosition(result.map, findPosition(result.code, text)), text).to.deep.equal(sourcePosition(0, code, text));
+            });
+
+            // Without source maps, rollup reports the source map as broken
+            return getBrokenMaps({ "main.js": code }, { definitions: {}, sourceMap: false }, { jsx: "preserve" });
+        }).then((broken) => {
+            expect(broken).to.deep.equal([ "rollup-pre-proc" ]);
+        });
+    });
+
+    it("maps the code of a commented out line of JSX in a .js module that an earlier plugin loads in its buildStart hook", () => {
+        // The sequential buildStart hook of an earlier plugin that loads a module transforms the module
+        // before the buildStart hook of this plugin is called, also when a later plugin sets the jsx
+        // option in its options hook
+        const code =
+            "export const page = <div>\n" +
+            "// #ifdef DEBUG\n" +
+            "{debug()} {used(1)}\n" +
+            "// #endif\n" +
+            "{used(2)}</div>;\n";
+        let loaded = false;
+        const loader: Plugin = {
+            name: "loader",
+            buildStart: {
+                sequential: true,
+                handler() {
+                    return this.load({ id: path.join(ROOT, "main.js") }).then((info) => {
+                        loaded = !!info.code && info.code.indexOf("//#:(!DEBUG) {debug()}") >= 0;
+                    });
+                }
+            }
+        };
+        const setJsx: Plugin = {
+            name: "set-jsx",
+            options(inputOptions: InputOptions): InputOptions {
+                return { ...inputOptions, jsx: "preserve" };
+            }
+        };
+        const check = (result: IBuildResult, name: string) => {
+            expect(loaded, name).equals(true);
+            expect(result.code, name).contains("//#:(!DEBUG) {debug()} {used(1)}");
+            [ "used(1)", "used(2)" ].forEach((text) => {
+                expect(originalPosition(result.map, findPosition(result.code, text)), name + ": " + text).to.deep.equal(sourcePosition(0, code, text));
+            });
+        };
+        return build({ "main.js": code }, { definitions: {} }, ROOT, "main.js", { jsx: "preserve" }, { before: [ loader ] }).then((result) => {
+            check(result, "jsx option");
+            loaded = false;
+            return build({ "main.js": code }, { definitions: {} }, ROOT, "main.js", {}, { before: [ loader ], after: [ setJsx ] });
+        }).then((result) => {
+            check(result, "later plugin");
+        });
+    });
+
+    it("reports the source map as broken when sourceMap is false and the code after a commented out line was moved", () => {
+        // The code of the commented out line may still be used, or the line ends with a CR only (which
+        // Rollup 5.0.3 and later count as the end of a line, so no code is moved)
+        const used = "/* a comment\n// #ifdef DEBUG\nend */ used(1);\n// #endif\n";
+        const crOnly = "// #ifdef DEBUG\rdebug();\r// #endif\rused(1);\n";
+        return getBrokenMaps({ "main.js": used }, { definitions: {}, sourceMap: false }).then((broken) => {
+            expect(broken).to.deep.equal([ "rollup-pre-proc" ]);
+            return getBrokenMaps({ "main.js": crOnly }, { definitions: {}, sourceMap: false });
+        }).then((broken) => {
+            expect(broken).to.deep.equal(LINE_END === ALL_LINE_ENDS ? [] : [ "rollup-pre-proc" ]);
+
+            // Not with the source maps, nor when the lines end with an LF
+            return getBrokenMaps({ "main.js": crOnly }, { definitions: {} });
+        }).then((broken) => {
+            expect(broken).to.deep.equal([]);
+            return getBrokenMaps({ "main.js": crOnly.replace(/\r/g, "\n") }, { definitions: {}, sourceMap: false });
+        }).then((broken) => {
+            expect(broken).to.deep.equal([]);
+        });
+    });
+
     it("only processes the modules of the sourceGroup", () => {
         const root = createTempDir("rpp-rollup-");
         try {
@@ -376,6 +563,57 @@ describe("rollup build", function () {
             expect(transformed).to.deep.equal([ "main.js" ]);
             expect(codeLines(fourth.code)).contains("run('production');");
             expect(codeLines(fourth.code)).contains("debugOnlyCall(r);");
+        });
+    });
+
+    it("transforms a module restored from rollup's cache again when the build has another jsx option", () => {
+        // With rollup's jsx option, the code of a commented out line may be text of JSX, so with sourceMap
+        // false rollup reports the source map of the module as broken (see transformCode)
+        const code = "export function main() {\n    // #ifdef DEBUG\n    debug();\n    // #endif\n    return 1;\n}\n";
+        let transformed: string[] = [];
+        const counter: Plugin = {
+            name: "counter",
+            transform(code: string, id: string) {
+                transformed.push(path.basename(id));
+                return null;
+            }
+        };
+        const run = (inputOptions: InputOptions, cache?: RollupCache) => {
+            const warnings: any[] = [];
+            transformed = [];
+            return rollup({
+                ...inputOptions,
+                input: path.join(ROOT, "main.js"),
+                cache,
+                plugins: [ virtualModules({ "main.js": code }, ROOT), rollupPreProc({ definitions: {}, sourceMap: false }), counter ],
+                onwarn: (warning) => {
+                    warnings.push(warning);
+                }
+            }).then((bundle) => {
+                const newCache = bundle.cache;
+                return bundle.generate({ format: "es", sourcemap: true }).then(() => bundle.close()).then(() => ({
+                    broken: warnings.filter((warning) => warning.code === "SOURCEMAP_BROKEN").map((warning) => warning.plugin),
+                    cache: newCache
+                }));
+            });
+        };
+
+        return run({}).then((first) => {
+            expect(transformed).to.deep.equal([ "main.js" ]);
+            expect(first.broken).to.deep.equal([]);
+            return run({ jsx: "preserve" }, first.cache);
+        }).then((second) => {
+            expect(transformed).to.deep.equal([ "main.js" ]);
+            expect(second.broken).to.deep.equal([ "rollup-pre-proc" ]);
+
+            // The same jsx option: the cached module is used
+            return run({ jsx: "preserve" }, second.cache).then((third) => {
+                expect(transformed).to.deep.equal([]);
+                return run({}, third.cache);
+            });
+        }).then((fourth) => {
+            expect(transformed).to.deep.equal([ "main.js" ]);
+            expect(fourth.broken).to.deep.equal([]);
         });
     });
 
@@ -568,6 +806,111 @@ describe("rollup build", function () {
                 path.join(root, "src") + ") do not match the include / exclude patterns");
         }).then(() => removeTempDir(root), (e) => {
             removeTempDir(root);
+            throw e;
+        });
+    });
+
+    it("does not report a sourceGroup whose modules an earlier plugin loads in its buildStart hook", () => {
+        // In the build folder of the package, which is not in git
+        const buildDir = path.resolve(__dirname, "../../build");
+        fs.mkdirSync(buildDir, { recursive: true });
+        const root = fs.mkdtempSync(path.join(buildDir, "rpp-group-"));
+        const groupModules = {
+            "src/main.js": "import '../out/other.js';\nlog(1);\n",
+            "out/other.js": "log(2);\n"
+        };
+        const plugin = rollupPreProc({ configFile: "preproc.json", cwd: root, sourceGroup: "src" });
+        const run = (input: string, load?: string) => {
+            const warnings: string[] = [];
+            const loader: Plugin = {
+                name: "loader",
+                buildStart: {
+                    sequential: true,
+                    handler() {
+                        // Also waits for the modules that it imports
+                        return load ? this.load({ id: path.join(root, load), resolveDependencies: true }).then(() => undefined) : undefined;
+                    }
+                }
+            };
+            return rollup({
+                input: path.join(root, input),
+                plugins: [ virtualModules(groupModules, root), loader, plugin ],
+                onwarn: (warning) => {
+                    warnings.push(warning.message);
+                }
+            }).then((bundle) => bundle.close()).then(() => warnings);
+        };
+
+        fs.mkdirSync(path.join(root, ".git"));
+        fs.mkdirSync(path.join(root, "src"));
+        writeConfig(root, { groups: { src: [ "./src" ] } });
+
+        return run("src/main.js", "src/main.js").then((warnings) => {
+            expect(warnings).to.deep.equal([]);
+
+            // Each build is still checked
+            return run("out/other.js", "out/other.js");
+        }).then((warnings) => {
+            expect(warnings.length).equals(1);
+            expect(warnings[0]).contains("No module of the build is in source group \"src\", so no module was processed");
+
+            return run("src/main.js", "src/main.js");
+        }).then((warnings) => {
+            expect(warnings).to.deep.equal([]);
+            return run("out/other.js");
+        }).then((warnings) => {
+            expect(warnings.length).equals(1);
+        }).then(() => fs.rmSync(root, { recursive: true, force: true }), (e) => {
+            fs.rmSync(root, { recursive: true, force: true });
+            throw e;
+        });
+    });
+
+    it("reads the config file once in each build of a plugin, also when an earlier plugin loads a module in its buildStart hook", () => {
+        // In the build folder of the package, which is not in git
+        const buildDir = path.resolve(__dirname, "../../build");
+        fs.mkdirSync(buildDir, { recursive: true });
+        const root = fs.mkdtempSync(path.join(buildDir, "rpp-config-"));
+        const plugin = rollupPreProc({ configFile: "preproc.json", cwd: root, definitionGroups: [ "cfg", "missing" ], removeExcluded: true });
+        const run = (definitions: object, load: boolean) => {
+            const warnings: string[] = [];
+            const loader: Plugin = {
+                name: "loader",
+                buildStart: {
+                    sequential: true,
+                    handler() {
+                        return load ? this.load({ id: path.join(root, "main.js") }).then(() => undefined) : undefined;
+                    }
+                }
+            };
+            writeConfig(root, { definitions: { cfg: definitions } });
+            return rollup({
+                input: path.join(root, "main.js"),
+                plugins: [ virtualModules({ "main.js": "// #ifdef DEBUG\nlog(\"debug\");\n// #else\nlog(\"prod\");\n// #endif\n" }, root), loader, plugin ],
+                onwarn: (warning) => {
+                    warnings.push(warning.message);
+                }
+            }).then((bundle) => bundle.generate({ format: "es" })).then((result) => {
+                // The definition group that is not in the config file
+                expect(warnings.length, warnings.join("\n")).equals(1);
+                expect(warnings[0]).contains("missing");
+                return result.output[0].code;
+            });
+        };
+
+        return run({ DEBUG: true }, false).then((code) => {
+            expect(code).equals("log(\"debug\");\n");
+            return run({ }, true);
+        }).then((code) => {
+            expect(code).equals("log(\"prod\");\n");
+            return run({ DEBUG: true }, true);
+        }).then((code) => {
+            expect(code).equals("log(\"debug\");\n");
+            return run({ }, false);
+        }).then((code) => {
+            expect(code).equals("log(\"prod\");\n");
+        }).then(() => fs.rmSync(root, { recursive: true, force: true }), (e) => {
+            fs.rmSync(root, { recursive: true, force: true });
             throw e;
         });
     });

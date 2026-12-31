@@ -12,8 +12,7 @@ import * as os from "os";
 import * as path from "path";
 import { expect } from "@nevware21/tripwire";
 
-// The tests run the built CLI, as the sources import globby (which is bundled into the CLI), an ES
-// module that these tests cannot load
+// The tests run the built CLI, as it is published
 const CLI = path.resolve(__dirname, "../../dist/bin/ts-preproc.js");
 const RESTORE_CLI = path.resolve(__dirname, "../../dist/bin/ts-preproc-restore.js");
 

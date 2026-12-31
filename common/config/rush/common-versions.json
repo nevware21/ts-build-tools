@@ -7,5 +7,11 @@
     // command of each project runs it (through the shared node_modules/.bin), and the @rollup/plugin-* packages
     // would otherwise put rollup 5 there, which needs Node.js 22.22 or later
     "rollup": "^4.27.3"
+  },
+  "allowedAlternativeVersions": {
+    // The range of the rollup peer dependency of rollup-pre-proc, which the sync job also writes to the
+    // devDependencies of every project. Rush would prefer a range that all the projects use over the version
+    // above, and so install rollup 5, unless the range is listed here
+    "rollup": [ ">=3.0.0 <6.0.0" ]
   }
 }

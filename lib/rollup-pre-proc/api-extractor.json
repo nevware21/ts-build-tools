@@ -12,6 +12,11 @@
 
     "compiler": {
         // "tsconfigFilePath": "<projectFolder>/tsconfig.json",
+
+        // The types of rollup use Symbol.asyncDispose, which is not in the libraries of the tsconfig
+        // (TypeScript 4.9, which builds this package, has no library for it), so API Extractor reports
+        // an error in them. The types of this package are already checked when it is built
+        "skipLibCheck": true
     },
 
     "apiReport": {

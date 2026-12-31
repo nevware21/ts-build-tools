@@ -8,20 +8,121 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { strEndsWith, strLeft, strRight } from "@nevware21/ts-utils";
+import { arrForEach, arrIncludes, strEndsWith, strLeft, strLower, strRight, strSubstring } from "@nevware21/ts-utils";
 
+// Removes the comma before a "}", "]" or another comma, but not one inside a JSON string (which is
+// matched first, and kept). The lint rule reports the nested repeats of the string, but they don't backtrack,
+// as each part ends at a character that it cannot match (a "\" or the last quote). They match the text between
+// two escapes at once, as matching a very long string one character at a time runs out of stack. The last quote
+// is optional, as a string without it (such as in a file that was not completely written) would otherwise be
+// searched again from each of its quotes
 export function removeJsonTrailingComma(text: string): string {
-    return text.replace(/,(\s*[}\],])/g, "$1");
+    // eslint-disable-next-line security/detect-unsafe-regex
+    return text.replace(/("[^"\\\r\n]*(?:\\.[^"\\\r\n]*)*"?)|,(\s*[}\],])/g, (match: string, str: string, after: string) => str || after);
 }
 
+// Removes the "//" comments and the whitespace at the end of the lines, but not a "//" inside a JSON
+// string (such as in a URL), which is matched first and kept (see removeJsonTrailingComma)
 export function removeComments(text: string): string {
-    return text.replace(/(\s*\/\/\s*.*$)|(\s*$)/gm, "");
+    // eslint-disable-next-line security/detect-unsafe-regex
+    return text.replace(/("[^"\\\r\n]*(?:\\.[^"\\\r\n]*)*"?)|(\s*\/\/.*$)|(\s*$)/gm, (match: string, str: string) => str || "");
 }
 
-// Helper to load a json blob from a .json file
+// Helper to load a json blob from a .json file, which may have comments and trailing commas
 export function getJson(fileName: string) {
-    let value = removeComments(removeJsonTrailingComma(fs.readFileSync(fileName, "utf-8")));
-    return JSON.parse(value);
+    let text = fs.readFileSync(fileName, "utf-8");
+    if (text.charCodeAt(0) === 0xFEFF) {
+        // The byte order mark that some editors add, which JSON does not allow
+        text = strSubstring(text, 1);
+    }
+
+    try {
+        // The coverage files are JSON
+        return JSON.parse(text);
+    } catch (e) {
+        // The comments first, as a trailing comma may be followed by one
+        return JSON.parse(removeJsonTrailingComma(removeComments(text)));
+    }
+}
+
+/**
+ * Returns whether the entry of a folder is a file or a folder, using what it links to for a symbolic link
+ * (or a junction on Windows). Returns `null` for anything else, such as a link to a path that doesn't exist.
+ */
+function getEntryType(entry: fs.Dirent, fullPath: string): "file" | "folder" | null {
+    let info: fs.Dirent | fs.Stats = entry;
+    if (entry.isSymbolicLink()) {
+        try {
+            info = fs.statSync(fullPath);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    return info.isDirectory() ? "folder" : (info.isFile() ? "file" : null);
+}
+
+/**
+ * Returns the entries of a folder, or none when it was removed after it was found.
+ */
+function getEntries(folder: string, isRoot: boolean): fs.Dirent[] {
+    try {
+        return fs.readdirSync(folder, { withFileTypes: true });
+    } catch (e) {
+        if (isRoot || e.code !== "ENOENT") {
+            throw e;
+        }
+
+        return [];
+    }
+}
+
+/**
+ * Returns the real path to compare with that of another folder. On Windows, the real path of a link has the
+ * letter case that the link was created with, which may not be that of the folder.
+ */
+function getPathKey(realPath: string): string {
+    return path.sep === "\\" ? strLower(realPath) : realPath;
+}
+
+/**
+ * Finds the files with the name in a folder and all of its sub folders. As a glob pattern does by default,
+ * it follows the links to other folders and skips the files and folders whose name starts with a ".".
+ * @param rootPath - The folder to search
+ * @param fileName - The name of the files to find
+ * @returns The path of each file relative to the `rootPath`, with forward slashes, starting with the files
+ * that are the fewest folders below it
+ */
+export function findFiles(rootPath: string, fileName: string): string[] {
+    const files: string[] = [];
+
+    // The folders to read (each sub folder is added when it is found), with their real path and the real
+    // paths (see getPathKey) of the folders that they were found in
+    const folders = [ { prefix: "", realPath: fs.realpathSync(rootPath), parents: [] as string[] } ];
+    for (let idx = 0; idx < folders.length; idx++) {
+        const folder = folders[idx];
+        const parents = folder.parents.concat(getPathKey(folder.realPath));
+
+        arrForEach(getEntries(folder.realPath, !idx), (entry) => {
+            const name = entry.name;
+            if (name.charAt(0) !== ".") {
+                const fullPath = path.join(folder.realPath, name);
+                const type = getEntryType(entry, fullPath);
+                if (type === "folder") {
+                    const realPath = entry.isSymbolicLink() ? fs.realpathSync(fullPath) : fullPath;
+
+                    // A link to a folder that it is in would never end
+                    if (!arrIncludes(parents, getPathKey(realPath))) {
+                        folders.push({ prefix: folder.prefix + name + "/", realPath, parents });
+                    }
+                } else if (type === "file" && name === fileName) {
+                    files.push(folder.prefix + name);
+                }
+            }
+        });
+    }
+
+    return files;
 }
 
 export function findPath(cb: (thePath: string) => string, thePath: string, cnt = 0): string {
@@ -93,6 +194,25 @@ export function normalizeCoverageKeys(jsonBlob: Record<string, any>): Record<str
         normalized[normalizedKey] = normalizedEntry;
     });
     return normalized;
+}
+
+/**
+ * Returns the path of a source file for the report, which writes the page of the file to its path in the report
+ * folder. A path with a ".." is resolved (from the current folder, as when the report reads the source), as its
+ * page could otherwise be outside of the report folder.
+ * @param file - The path of the source file, with forward slashes
+ */
+export function getReportPath(file: string): string {
+    return /(^|\/)\.\.(\/|$)/.test(file) ? path.resolve(file).replace(/\\/g, "/") : file;
+}
+
+/**
+ * Returns whether the path of a file (relative to the folder) is below the folder.
+ */
+export function isBelowFolder(folder: string, file: string): boolean {
+    // It is an absolute path when the file is on another drive (on Windows)
+    const relPath = path.relative(folder, path.resolve(folder, file));
+    return !!relPath && !/^\.\.([\\/]|$)/.test(relPath) && !path.isAbsolute(relPath);
 }
 
 export function findRepoRoot(thePath: string): string {

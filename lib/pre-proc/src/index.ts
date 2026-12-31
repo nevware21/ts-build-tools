@@ -26,7 +26,7 @@ export type { IPreProcFile, IPreProcDefaults, IGroups, IDefinitions, IGroupDefin
  * Runs the `ts-preproc` command: processes the files of a source group of the config file, as
  * selected by the command line arguments.
  *
- * The group processing (which includes globby) is only part of the CLI bundle
+ * The group processing (which includes fast-glob) is only part of the CLI bundle
  * (`dist/bin/ts-preproc.js`), which is loaded when this is called, so the rest of the API does not
  * load it. As the ES module builds (`module`) cannot load it (and do not refer to it, so bundlers
  * do not include it), only the CommonJS builds (`main`) support this.
