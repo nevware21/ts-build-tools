@@ -40,11 +40,15 @@ or restores commented out code; it only removes the directive lines and the `//#
 npm install --save-dev @nevware21/rollup-pre-proc
 ```
 
-`rollup` must be installed separately as a peer dependency (version ≥ 3 and < 5).
+`rollup` must be installed separately as a peer dependency (version ≥ 3 and < 6). With Vite 5 to 7 install
+`rollup@4`, see [Using with Vite](#using-with-vite).
+
+Rollup 5 needs Node.js 22.22 or later. With Rollup 3 and 4 the plugin works with Node.js 18 or later.
 
 The type declarations of the plugin need TypeScript 3.8 or later. Those of rollup itself need
 TypeScript 4.2 or later for Rollup 3. Those of Rollup 4 need TypeScript 5.2 or later with the
-`esnext.disposable` library, or the `skipLibCheck` option (also with an earlier version).
+`esnext.disposable` library, or the `skipLibCheck` option (also with an earlier version). Those of
+Rollup 5 need the `@types/node` package.
 
 ---
 
@@ -68,6 +72,16 @@ export default {
 With these definitions, the content of a `//# ifndef PRODUCTION` block (or of a `//# ifdef DEBUG` block, as `DEBUG`
 is not defined) is commented out (or removed) before the rest of the rollup pipeline sees it, while the source map
 correctly tracks the original lines.
+
+List this plugin before the plugins that remove comments from the modules, such as `rollup-plugin-cleanup`. The
+directives are comments, so when they are removed first, the excluded code stays in the bundle without a warning.
+
+For CommonJS sources also list this plugin before `@rollup/plugin-commonjs`, which adds an `import` for each `require` at
+the top of the module. In the other order, the top-level code of a module that is only loaded by an excluded `require`
+can stay in the bundle, without a warning, and an excluded `exports.name = ...` can make the build fail. This does not
+happen when the `strictRequires` option of `@rollup/plugin-commonjs` is `true`, which is the default since version 27 of
+that plugin.
+
 For TypeScript sources see [Using with TypeScript](#using-with-typescript), and for Vite see
 [Using with Vite](#using-with-vite). To replace a `ts-preproc` CLI step
 see [Moving from the ts-preproc CLI to the plugin](#moving-from-the-ts-preproc-cli-to-the-plugin).
@@ -173,10 +187,13 @@ interface IRollupPreProcOptions {
 
   /**
    * When false, no source maps are generated for the changes, which is faster
-   * for large files. A module whose lines are only commented out keeps its
-   * mappings, while a module whose code is moved (removed or restored lines,
-   * or the processBundle cleanup of a chunk) has none in a build with source
-   * maps, and rollup reports a SOURCEMAP_BROKEN warning for it.
+   * for large files. A module whose code is not moved (its lines are only
+   * commented out) keeps its mappings, while a module whose code is moved
+   * (removed or restored lines, commented out lines that end with a CR only
+   * (before Rollup 5.0.3) or whose code may still be used (such as in a .jsx
+   * or .tsx module, or any module when rollup's jsx option is set), or the
+   * processBundle cleanup of a chunk) has none in a build with source maps,
+   * and rollup reports a SOURCEMAP_BROKEN warning for it.
    * Default: true. See "Source map support" below.
    */
   sourceMap?: boolean;
@@ -207,8 +224,10 @@ rollupPreProc({
 ```
 
 `//# ifdef` and `//# ifndef` only check whether a name is defined, not its value: `{ DEBUG: false }` still
-defines `DEBUG`. To exclude a `//# ifdef DEBUG` block leave `DEBUG` out of the definitions, or test the value
-with `//# if DEBUG` instead.
+defines `DEBUG`, as does `{ DEBUG: process.env.DEBUG }` when that environment variable is not set (the value is
+`undefined`). To exclude a `//# ifdef DEBUG` block leave `DEBUG` out of the definitions, or test the value with
+`//# if DEBUG` instead. The value of an environment variable is always text, so `"0"` and `"false"` are also true in
+a `//# if DEBUG`: define a boolean for it, such as `{ DEBUG: process.env.DEBUG === "true" }`.
 
 ### Config file
 
@@ -354,6 +373,33 @@ Any `(` or `)` in a label is written as `[` or `]`. The same label is used when 
 excluded because an earlier branch of the chain was included, so `(!{expr})` does not always mean
 that `expr` is false. Line numbers stay the same, which makes the generated code easy to inspect.
 
+### Annotations in excluded lines
+
+Other tools read annotations such as `#__PURE__` or `@internal` in any comment, and apply them to the other code.
+So a commented out line that has an `@` or a `#` is URL encoded, with a `%` at the start of its label, and
+the annotation is only text:
+
+```ts
+//# ifdef DEBUG
+//#:(%!DEBUG) const log = /*%23__PURE__*/ createLogger(app);
+//# endif
+app.start();
+```
+
+Without this:
+
+- Rollup, esbuild and terser would apply the `#__PURE__` to the next statement, and silently remove it, as it is a
+  call whose result is not used.
+- TypeScript (with the `stripInternal` option) would leave the declaration that follows an `@internal` tag out of the
+  `.d.ts` file. This is for a plugin that writes the `.d.ts` files from the processed code, such as
+  `rollup-plugin-typescript2` when it is [listed after this plugin](#using-with-typescript).
+- esbuild and Oxc would apply a `@jsx` or `@jsxImportSource` setting to all of the JSX of the module. Vite compiles
+  the JSX with one of them (Vite 7 and earlier with esbuild, Vite 8 with Oxc).
+
+The `ts-preproc` CLI writes the same text, and the plugin also encodes the lines that version 0.1.5 of the CLI
+commented out (and that are still excluded). When the CLI or a later instance of the plugin restores the line, it
+has its exact original text again.
+
 ---
 
 ## Remove mode (`removeExcluded: true`)
@@ -425,6 +471,11 @@ instead, without changing the files on disk:
    | `-D <name>` | `definitions: { <name>: true }` |
    | `-R <repoRoot>` | `cwd`, see below |
 
+   Always set `configFile` when the definitions come from a config file. Without `-C` the CLI reads
+   `../pre-proc.json` (from the current folder), but the plugin has no default file: without `configFile` none
+   of the definitions of the file are used, **without a warning**. To use the same file, set
+   `configFile: "../pre-proc.json"`.
+
 3. **`-R` has no plugin option.** The CLI appends the group folders to the `-R` folder. The plugin
    appends them to the root of the git repo that contains `cwd`, and only outside a git repo to
    the config file's `repoRoot` (or to `cwd` itself). When `-R` names the git repo root (such as
@@ -459,19 +510,26 @@ instead, without changing the files on disk:
    `rollup-plugin-typescript2`), plugins that select the modules by extension must also accept
    `.ts` files. For example, `rollup-plugin-cleanup` only processes `.js`, `.jsx` and `.mjs` files
    by default, so the comments of the TypeScript modules stay in the bundle unless you add
-   `extensions: ["js", "jsx", "mjs", "ts", "tsx"]`.
+   `extensions: ["js", "jsx", "mjs", "ts", "tsx"]`. List it after this plugin, as it also removes
+   the directives (see [Quick start](#quick-start)).
 5. **Compile the TypeScript with `rollup-plugin-typescript2`, listed after this plugin.** It
    compiles the code that the plugin processed, as TypeScript compiled the files that the CLI
    processed, so the directives can stay where they are, and TypeScript type-checks the code without
-   the excluded blocks (see [Using with TypeScript](#using-with-typescript)). With
-   `@rollup/plugin-typescript`, check the places of the directives: the CLI applied them before
+   the excluded blocks (see [Using with TypeScript](#using-with-typescript), also for the exports that
+   must not differ between the branches). With `@rollup/plugin-typescript`, or when `tsc` still compiles
+   the code before rollup, check the places of the directives: the CLI applied them before
    TypeScript compiled the file, while the plugin only finds the ones that are still in the
-   JavaScript that TypeScript writes. It drops or moves them in some places, such as after the last
-   member of a class or (with an ES5 target) in an `async` function, see
+   JavaScript that TypeScript writes. It drops or moves them in some places, such as in front of an
+   interface, after the last member of a class or (with an ES5 target) in an `async` function,
+   **which is not always reported**, see
    [With @rollup/plugin-typescript](#with-rollupplugin-typescript).
-6. **Expect the module order to differ** with `@rollup/plugin-typescript` (not with
-   `rollup-plugin-typescript2` listed after this plugin, which compiles the code without the excluded
-   blocks, as TypeScript did after the CLI). TypeScript decides
+
+   To keep `tsc` in front of rollup, leave out `sourceGroup`, as its folders are those of the TypeScript
+   sources and not of the JavaScript that `tsc` writes, and compare the bundle with the one that was
+   built with the CLI.
+6. **Expect the module order to differ** with `@rollup/plugin-typescript`, or when `tsc` still compiles the
+   code before rollup (not with `rollup-plugin-typescript2` listed after this plugin, which compiles the
+   code without the excluded blocks, as TypeScript did after the CLI). TypeScript decides
    which imports to drop (the ones that are not used as values) from the whole file, before this
    plugin applies the directives. So an import that is only used inside an excluded block is kept,
    while the CLI hid that code from TypeScript, which dropped the import. Rollup then still loads
@@ -576,26 +634,28 @@ character back to its position in the on-disk file.
 The problems found while applying the directives to a module are reported through rollup, with
 the module and line:
 
-- An `#if` or `#elif` expression that is not valid JavaScript, or that is missing (such as a bare
-  `//#if`, or `//#if;`), fails the build, also inside an excluded block, for an `#elif` that is not evaluated
-  because an earlier branch was included (or because it belongs to the chain of a misspelled `#if`, `#ifdef` or
-  `#ifndef`), and for an `#elif` without a matching `#if`. This includes a comment such as `// # if you need this`, which
-  is an `#if` directive. An expression that assigns to or deletes a name, or changes `this`, when it
-  is evaluated (such as `#if DEBUG = 1`) also fails the build: use `==` or `===` to compare (only the
-  names are checked, not the properties of their values). An `#if` is evaluated also inside an
-  excluded block, and an `#elif` only when no earlier branch was included (and never in the chain of a
-  misspelled `#if`, `#ifdef` or `#ifndef`).
+- The build fails for an `#if` or `#elif` expression that:
+  - is not valid JavaScript, or is missing (such as a bare `//#if`, or `//#if;`). Every expression is checked,
+    also inside an excluded block, for an `#elif` that is not evaluated and for an `#elif` without a matching
+    `#if`. A comment such as `// # if you need this` is also an `#if` directive.
+  - assigns to or deletes a name, or changes `this`, when it is evaluated (such as `#if DEBUG = 1`): use `==`
+    or `===` to compare. Only the names are checked, not the properties of their values.
+
+  An `#if` is always evaluated, also inside an excluded block. An `#elif` is only evaluated when no earlier
+  branch was included, and never in the chain of a misspelled `#if`, `#ifdef` or `#ifndef`.
 - The following are reported as rollup warnings, and the build continues:
-  - an unknown directive, such as `//# endfi` (other `//#` comments followed by a word, except `#region`,
-    `#endregion`, `# sourceMappingURL=`, `# sourceURL=`, `# debugId=`, `# allFunctionsCalledOnLoad` and
-    annotations such as `#__PURE__`, are reported as likely misspelled directives), or an `#else` or `#endif` followed by text other
-    than a `//` comment (such as `//# endif DEBUG` or `//# endifDEBUG`), which does not end the block (except
-    that an `#endif` followed by other text ends the block of a misspelled `#if`, `#ifdef` or `#ifndef`)
+  - an unknown directive, such as `//# endfi`: any other `//#` comment that starts with a word is reported, as
+    it is likely a misspelled directive. These are not reported: `#region`, `#endregion`,
+    `# sourceMappingURL=`, `# sourceURL=`, `# debugId=`, `# allFunctionsCalledOnLoad` and annotations such as
+    `#__PURE__`
+  - an `#else` or `#endif` followed by text other than a `//` comment (such as `//# endif DEBUG` or
+    `//# endifDEBUG`), which does not end the block (except that an `#endif` followed by other text ends the
+    block of a misspelled `#if`, `#ifdef` or `#ifndef`)
   - a misspelled `#if`, `#ifdef` or `#ifndef` (such as `//# ifdef!DEBUG`, `//# ifdefDEBUG` or `//# if$X`), which
     still starts a block, so its `#endif` does not end the enclosing block; as its condition is not known, the
     lines of the block and of its `#elif` and `#else` branches are included or excluded with the enclosing block (an
-    `#if` directly followed by an ASCII letter, a digit or `_`, such as `//# ifDEBUG`, is not a directive, but one
-    of the other `//#` comments above)
+    `#if` directly followed by an ASCII letter, a digit or `_`, such as `//# ifDEBUG`, does not start a block, but
+    is an unknown directive as above)
   - each line of the `//#<Directive>:<Comment>` form of `@nevware21/ts-preproc` 0.1.5 (such as
     `//#ifdef:debug only` ... `//#endif:debug only`), which is otherwise ignored, as in 0.1.5 (an `#ifdef:` line
     does not start a block), except that an `#endif:` line now ends the block of a misspelled `#if`, `#ifdef` or
@@ -624,11 +684,12 @@ To fail the build on these warnings, see the `onwarn` example in
 [Moving from the ts-preproc CLI to the plugin](#moving-from-the-ts-preproc-cli-to-the-plugin).
 
 In watch mode, rollup only transforms the modules that changed (or whose config file changed) again,
-so a rebuild does not report the warnings of the other modules again. Rollup also restores the
-modules from its cache when a build passes the `cache` of an earlier build: the plugin keeps a hash of
-the definitions (with `removeExcluded` and `sourceMap`) that it applied in the meta-data of each module,
-so a module is transformed again when they differ, or when only one of the two builds processes it (such
-as after a change to `include`).
+so a rebuild does not report the warnings of the other modules again (except with
+`rollup-plugin-typescript2`, see below). Rollup also restores the modules from its cache when a build
+passes the `cache` of an earlier build: the plugin keeps a hash of
+the definitions (with `removeExcluded`, `sourceMap` and whether rollup's `jsx` option is set) that it
+applied in the meta-data of each module, so a module is transformed again when they differ, or when only
+one of the two builds processes it (such as after a change to `include`).
 
 - Each `rollupPreProc` plugin of a build keeps its own, by its position among them, so the modules
   that a plugin processes are also transformed again when a plugin is added in front of it or removed.
@@ -637,6 +698,20 @@ as after a change to `include`).
 - The plugin answers before the other plugins whether a cached module is transformed again, as rollup
   only asks the plugins until one gives an answer other than `null` (such as
   `@rollup/plugin-commonjs`, which answers that the cached module can be used).
+- When `rollup-plugin-typescript2` is listed after this plugin, the modules whose code this plugin changed
+  are transformed again in every build (also in watch mode), as `rollup-plugin-typescript2` would otherwise
+  type-check them as they are on disk, with all of their blocks. A rebuild therefore takes longer when many
+  modules contain directives.
+- This is not possible for a module that is only imported for its types (such as a file of interfaces), as
+  it is not one of rollup's modules. When it contains directives, `rollup-plugin-typescript2` can read it from
+  disk with all of its blocks after you change it in watch mode, or in a build that passes the `cache` of an
+  earlier build:
+  - The build fails when the blocks do not compile together (such as with `TS2300: Duplicate identifier`).
+    Otherwise the `.d.ts` file of the module also has the types of the excluded blocks, **without a warning**.
+    The JavaScript is not affected.
+  - To avoid it in watch mode, only list the entry module in the `tsconfig.json` (see
+    [Using with TypeScript](#using-with-typescript)).
+  - A new build without a `cache` does not have this problem, so use that for the `.d.ts` files that you publish.
 - A module is transformed again in every build when a definition has a value that cannot be compared
   with that of the earlier build: a function, a symbol, a value that refers to itself, an object with
   symbol keys, or an object other than an array, a plain object, a `RegExp`, a `Date`, a `Map` or a `Set`.
@@ -647,7 +722,9 @@ as after a change to `include`).
 
 The expressions are run as code by the build, with the same access as your rollup config (such as to
 `process`), so only process sources that you trust. The files in `node_modules` are not processed by
-default.
+default, but a module that another plugin loads from a URL, or a virtual module without a `\0` in its id,
+is processed when its id matches the `include` patterns (such as `https://example.com/a.js`). To leave
+these out use `exclude` (such as `["**/node_modules/**", /^https?:/]` for the URLs).
 
 An expression that throws when it is evaluated (such as `DEBUG.level > 1` when `DEBUG` is not
 defined) evaluates as `false` and is not reported.
@@ -669,27 +746,48 @@ while being much smaller than a map with a mapping for each character.
 
 When the plugin only comments out lines, the code of the other lines is not moved, so with Rollup 4.55
 or later it returns a `null` map, which tells rollup that the positions did not change: the source maps
-of the build are as accurate, and take less time and memory. It still returns a map for a module in which
-the code of a commented out line may be used (such as after the end of a block comment or template
-literal), for a `.jsx` or `.tsx` module, and in the Vite dev server.
+of the build are as accurate, and take less time and memory. It still returns a map:
+
+- for a module in which the code of a commented out line may be used, such as after the end of a block
+  comment or template literal;
+- for a `.jsx` or `.tsx` module, or any module when rollup's `jsx` option is set, as the text of JSX has
+  no comments;
+- for a module in which a commented out line ends with a CR only, before Rollup 5.0.3: these versions
+  only count an LF as the end of a line, so the code that follows the CR, up to the next LF, is moved;
+- when the build has more than one instance of the plugin, as a later one may restore the lines that an
+  earlier one commented out;
+- in the Vite dev server.
+
+Unless rollup's `jsx` option is set, the plugin cannot tell that another module has JSX, such as a `.js`
+module that Vite compiles with the `jsx` loader of esbuild. Use `removeExcluded: true` for it: it removes
+the directive lines and the excluded lines, which would otherwise be text of the page between the tags
+of JSX, and the plugin then returns a map for the code that it moves.
+
+The lines of the map are counted as the version of rollup that runs the plugin counts them: Rollup
+5.0.3 and later also count a CR, a line separator (U+2028) and a paragraph separator (U+2029) as the end
+of a line, while the earlier versions only count an LF (or CR LF). `processSource` only counts an LF.
 
 The returned map includes `sourcesContent` so that tools that consume the map
 (debuggers, coverage reporters) can show the original source inline.
 
 Rollup composes this map with maps from other plugins automatically, so no additional
-configuration is needed — just ensure `sourcemap: true` is set in your rollup output options.
+configuration is needed — just ensure `sourcemap: true` is set in your rollup output options (and
+`sourceMap: true` in the `tsconfig.json` with `rollup-plugin-typescript2`).
 The `processBundle` cleanup only generates a map for an output that has `sourcemap` set.
 
 Set `sourceMap: false` to generate no maps, which is faster for very large files (`processSource`
 then returns a `null` map):
 
-- When the plugin only comments out lines, it returns a `null` map (with any version of rollup), so the
-  source maps stay correct.
+- When the plugin only comments out lines without moving any code, it returns a `null` map (with any
+  version of rollup), so the source maps stay correct (except the columns of a line that another instance
+  of the plugin, with source maps, then restores).
 - When it moves code, that is when it removes lines (`removeExcluded: true`), restores lines
-  commented out with `//#:`, or removes the preprocessor comments of a chunk (`processBundle`), it
-  leaves the map out of its result. Rollup then has no mappings for that module (or, for the
-  `processBundle` cleanup, for the whole chunk), and reports a `SOURCEMAP_BROKEN` warning for the
-  plugin in a build with source maps, or when a later plugin asks for the combined source map.
+  commented out with `//#:`, comments out a line whose code may still be used (including any line of a
+  `.jsx` or `.tsx` module, or of any module when rollup's `jsx` option is set) or that ends with a CR
+  only (before Rollup 5.0.3, see above), or removes the preprocessor comments of a chunk
+  (`processBundle`), it leaves the map out of its result. Rollup then has no mappings for that module
+  (or, for the `processBundle` cleanup, for the whole chunk), and reports a `SOURCEMAP_BROKEN` warning
+  for the plugin in a build with source maps, or when a later plugin asks for the combined source map.
   Other tools that run rollup plugins, such as the Vite dev server, may not report it.
 
 ---
@@ -802,6 +900,9 @@ To reuse the folders defined for a source group in a `ts-preproc` config file, u
 
 ### Using with TypeScript
 
+Run this plugin **before** TypeScript compiles the code. When the TypeScript is compiled first, some
+directives can be lost without a warning (see [With @rollup/plugin-typescript](#with-rollupplugin-typescript)).
+
 List [`rollup-plugin-typescript2`](https://github.com/ezolenko/rollup-plugin-typescript2) after this
 plugin. It compiles the code that it receives from the plugins before it (in its `transform` hook), so
 this plugin processes the TypeScript source, as the `ts-preproc` CLI does, and TypeScript compiles and
@@ -837,6 +938,14 @@ export default {
   [Using both ts-preproc and this plugin](#using-both-ts-preproc-and-this-plugin)).
 - The directives can be anywhere: the limits of `@rollup/plugin-typescript` (below) do not apply.
 - Rollup combines the source maps of the two plugins, so the bundle maps back to the TypeScript source.
+  Set `sourceMap: true` in the `tsconfig.json` for this: without it `rollup-plugin-typescript2` returns an
+  empty map, so the source map of the bundle is also empty, without a warning.
+- Do not use `removeExcluded: true` with `declarationMap: true` in the `tsconfig.json`. The `.d.ts.map` files
+  then point to the wrong lines of the TypeScript source, **without a warning**, as
+  `rollup-plugin-typescript2` does not combine them with the source map of this plugin. In comment-out mode
+  (the default) they are right. To also leave the excluded code out of the bundle in that mode, set
+  `processBundle: true` (see
+  [Comment out per file, clean the bundle](#comment-out-per-file-clean-the-bundle)).
 
 A module is type-checked against the other modules as `rollup-plugin-typescript2` has them at that
 point: a module that it has not compiled yet (such as one that the module imports) is read from disk,
@@ -844,12 +953,83 @@ with all of its blocks. So an import of a function that another module declares 
 not reported by TypeScript, but rollup still fails the build, as that module does not export it
 (`"helper" is not exported by ...`).
 
+`rollup-plugin-typescript2` also type-checks the files that the `tsconfig.json` includes but that the
+bundle does not load, such as a test, or a module that is only imported in an excluded block. This plugin
+does not process them, so they are checked with all of their blocks, which fails the build when these do
+not compile together (such as a name that is declared in both the `#ifdef` and the `#else` branch). When they
+do compile, their `.d.ts` files also contain the types and exports of the excluded blocks, **without a
+warning**. To leave these files out, only list the entry module in the `tsconfig.json` of the bundle, with
+`"files": ["src/index.ts"]` in place of `include`. TypeScript finds the modules that it imports.
+
+> **Warning:** as a module that is not compiled yet is read from disk with all of its blocks, do not let the
+> directives change the value of an exported `const enum` member or the type of an export. The modules
+> that import it can get the value or the type of the excluded block:
+>
+> - **The value of a `const enum` member can be wrong, without a warning.** TypeScript writes the value
+>   into each module that uses it:
+>
+>   ```ts
+>   // mode.ts
+>   //# ifdef DEBUG
+>   export const enum Mode { Level = 1 }
+>   //# else
+>   export const enum Mode { Level = 2 }
+>   //# endif
+>
+>   // index.ts
+>   import { Mode } from "./mode";
+>   export const level = Mode.Level;    // 1, also when DEBUG is not defined
+>   ```
+>
+>   This also happens when a block contains a member without a value, as it changes the numbers of the
+>   members after it. Use an ordinary `enum`, or set `isolatedModules: true` in the TypeScript config, so
+>   that the value comes from the compiled module.
+> - **An export with a different type in each branch** can fail the type check of the module that imports
+>   it, or write the wrong type into its `.d.ts` file without a warning. Give the export the same type in
+>   every branch (such as `string | number`); `isolatedModules` does not avoid this.
+
 When `rollup-plugin-typescript2` is listed first, it compiles and type-checks the original source, and
 this plugin processes the JavaScript that it writes, as with `@rollup/plugin-typescript`.
 
 Plugins that only remove the types (such as those for esbuild, SWC, Sucrase or Babel) also compile the
 code that they receive, so this plugin processes the TypeScript source when it is listed before them,
 but they do not type-check it.
+
+#### With rollup-plugin-dts
+
+[`rollup-plugin-dts`](https://github.com/Swatinem/rollup-plugin-dts) reads the TypeScript sources from disk
+itself, so this plugin has no effect on a `.d.ts` bundle that it makes from them.
+
+> **Warning:** such a `.d.ts` bundle also declares the types and exports of the excluded blocks, **without a
+> warning** (also with `removeExcluded` or `processBundle`).
+
+Bundle the `.d.ts` files that `rollup-plugin-typescript2` writes instead, as they do not have the excluded
+code. This needs `declaration: true` in the `tsconfig.json`:
+
+```js
+// rollup.config.js
+import { rollupPreProc } from "@nevware21/rollup-pre-proc";
+import typescript from "rollup-plugin-typescript2";
+import { dts } from "rollup-plugin-dts";
+
+export default [
+  {
+    input: "src/index.ts",
+    output: { dir: "build", format: "esm", sourcemap: true },
+    plugins: [
+      rollupPreProc({
+        definitions: { PRODUCTION: true }
+      }),
+      typescript()
+    ]
+  },
+  {
+    input: "build/index.d.ts",    // Written by the build above
+    output: { file: "dist/index.d.ts", format: "esm" },
+    plugins: [dts()]
+  }
+];
+```
 
 #### With @rollup/plugin-typescript
 
@@ -872,16 +1052,35 @@ The directives must still be in the JavaScript that TypeScript writes:
   namespace that only contains types, a `const enum` (unless `preserveConstEnums` is set), the overload
   signatures of a function, an `abstract` member or index signature of a class, and a class field
   without a value (below the ES2022 target, or with `useDefineForClassFields: false`).
-  A directive in front of them is lost with them:
-  - A lost `//# ifdef` (or `//# if`) leaves its `//# endif` without a block, which is reported as a
-    warning, and the code of the block is kept.
-  - A lost `//# endif` (or `//# else` or `//# elif`) is reported as a block that is not closed, but
-    the block then goes on to the end of the module: when it is excluded, the rest of the module is
-    commented out (or removed) and the build still passes, so the code fails when it runs (such as
-    with a `ReferenceError` for a function that was commented out).
+  A directive in front of them is lost with them. This is reported as a warning when the directives that
+  are left do not match:
+  - A lost `//# ifdef` (or `//# if`) leaves its `//# endif` without a block, and the code of the block
+    is kept.
+  - A lost `//# endif` leaves a block that is not closed, which then goes on to the end of the module:
+    when it is excluded, the rest of the module is commented out (or removed). The build can still pass,
+    so the code fails when it runs (such as with a `ReferenceError` for a function that was commented
+    out).
+
+  > **Warning:** it is **not reported** when the directives that are left still match:
+  >
+  > - When both the `//# ifdef` and the `//# endif` of a block are lost, its code is always kept, such as
+  >   debug code in a production bundle:
+  >
+  >   ```ts
+  >   //# ifdef DEBUG
+  >   interface IDebugInfo { id: number }
+  >   console.log("debug");    // Kept, also when DEBUG is not defined
+  >   //# endif
+  >   interface IOptions { name: string }
+  >   ```
+  >
+  > - When only a `//# else` or `//# elif` is lost, its code becomes part of the branch before it, so it is
+  >   left out or kept together with that branch.
 
   Move the type-only code away from the directives, and fail the build on the plugin's warnings
   (see the `onwarn` example in [Moving from the ts-preproc CLI to the plugin](#moving-from-the-ts-preproc-cli-to-the-plugin)).
+  That does not find the directives that are lost without a warning: to avoid those, compile with
+  `rollup-plugin-typescript2` listed after this plugin.
 - In a class, put a member of the same kind directly after the `//# endif` of a block: a method after
   a block of methods, and a field with a value after a block of such fields (a static one after static
   ones). TypeScript drops the comments after the last member of a class, with every target, and it moves
@@ -934,32 +1133,67 @@ as `build/**/*.js`) rather than a `sourceGroup`, whose folders are those of the 
 
 ### Using with Vite
 
-Add the plugin to the `plugins` of the Vite config, for both the build and the dev server (tested with
-Vite 5, 7 and 8):
+Add the plugin to the `plugins` of the Vite config, for both the build and the dev server, and to the
+`worker.plugins` for the web workers of your app (tested with Vite 5, 7 and 8):
 
 ```js
 // vite.config.js
 import { defineConfig } from "vite";
 import { rollupPreProc } from "@nevware21/rollup-pre-proc";
 
-export default defineConfig(({ mode }) => ({
-  plugins: [
-    rollupPreProc({
-      definitions: mode === "production" ? { PRODUCTION: true } : { DEBUG: true },
-      removeExcluded: true
-    })
-  ]
-}));
+export default defineConfig(({ mode }) => {
+  const preProc = () => rollupPreProc({
+    definitions: mode === "production" ? { PRODUCTION: true } : { DEBUG: true },
+    removeExcluded: true
+  });
+
+  return {
+    plugins: [preProc()],
+    worker: {
+      plugins: () => [preProc()]
+    }
+  };
+});
 ```
+
+> **Warning:** a production build only runs the `worker.plugins` on the code of a web worker, not the
+> `plugins`. When this plugin is only in the `plugins`, the excluded code of a worker (such as its debug code)
+> stays in the production bundle, **without a warning**. The dev server does run the `plugins` on the workers.
+
+Vite 5 to 7 use Rollup 4, so install that version next to them (`npm install --save-dev rollup@4`). With
+Rollup 5 the build works, but type-checking a `vite.config.ts` fails with `No overload matches this call`,
+as the plugin then has the types of another version of Rollup than Vite uses.
 
 Vite compiles TypeScript without keeping all of the comments, so the plugin runs before the plugins of
 Vite (it sets `enforce: "pre"`, which rollup ignores), wherever it is in the list. It therefore processes the
 TypeScript sources, and does not have the limits listed for [@rollup/plugin-typescript](#with-rollupplugin-typescript).
-When another plugin in your config must run before it (such as one that writes directives), list that plugin
-first and give it `enforce: "pre"` too.
+
+The other plugins in your config that set `enforce: "pre"` run in the order of the list:
+
+- List this plugin before the ones that compile the code, such as `react()` of `@vitejs/plugin-react` (so
+  `plugins: [preProc(), react()]`). They otherwise get the code with all of its blocks. With
+  `@vitejs/plugin-react` 5 and earlier, the dev server then fails for a module whose blocks do not compile
+  together (such as a component that is declared in both the `#ifdef` and the `#else` branch).
+- When another plugin must run before this one (such as one that writes directives), list that plugin first
+  and give it `enforce: "pre"` too.
 
 Use `removeExcluded: true` for directives between the tags of JSX, where a `//` line is not a comment but
 text of the page.
+
+#### Vue components
+
+The `.vue` files are not processed by default, so the code of all of their blocks is kept. Add them to
+`include` (see [File filtering](#file-filtering)). With `@vitejs/plugin-vue` (tested with version 6):
+
+- In comment-out mode (the default), only use directives in the `<script>` of a component. In its
+  `<template>` a `//` line is not a comment, so the markup of an excluded block stays on the page, with the
+  directives as text next to it.
+- With `removeExcluded: true` the markup of an excluded block is also removed, but the source map of the
+  component then has the wrong lines, as `@vitejs/plugin-vue` does not use the source map of the plugins
+  before it. The source maps of the other modules are right.
+- The dev server reads a component from disk when it changes, with all of its blocks. When these do not
+  compile together (such as a name that is declared in both the `#ifdef` and the `#else` branch), it shows an
+  error instead of updating the page. Reload the page to load the change.
 
 ### Production build — remove all debug code
 

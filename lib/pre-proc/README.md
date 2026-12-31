@@ -263,6 +263,10 @@ and the `#endif` will include a comment indicating why the code was "removed" (c
 //#endif
 ```
 
+Only use the directives where a `//` starts a comment of the TypeScript code: inside a template literal or between the
+tags of JSX, the directive lines and the commented out lines are part of the text, and an expression in a commented out
+line is still evaluated (and may be changed by the encoding described below).
+
 The label in the comment names the branch that excluded the line (for nested blocks, the outermost
 excluded one):
 
@@ -275,6 +279,24 @@ excluded one):
 Any `(` or `)` in a label is written as `[` or `]`. The same label is used when a branch is excluded because
 an earlier branch of the chain was included, so `(!{expr})` does not always mean that `expr` is false. The
 label is not used to restore the line.
+
+The rest of the line is kept as it is, unless the line (or its label) has an `@` or a `#`. Other tools read
+annotations that start with one of them in any comment, and apply them to the code that follows: rollup, esbuild and
+terser can remove the statement after a `#__PURE__`, TypeScript (with `stripInternal`) leaves the declaration after an
+`@internal` tag out of the `.d.ts` file, and esbuild uses the `@jsx` settings for the whole file. Such a line is
+therefore URL encoded, with `%40` for an `@`, `%23` for a `#` and `%25` for a `%`, and its label starts with a `%`:
+
+```typescript
+//#ifdef DEBUG
+//#:(%!DEBUG) /** %40internal */
+//#:(!DEBUG) export function dump() {}
+//#endif
+```
+
+Restoring the line decodes it, so it always gives back the exact line. A line without the `%` in its label is never
+decoded, so the lines that version 0.1.5 or earlier commented out are also restored as they were. These versions also
+restore an encoded line, but do not decode it, so restore the files with the version that processed them (or a later
+one).
 
 ## Errors and warnings
 
@@ -387,9 +409,12 @@ folders are processed too, and a folder that is linked into a group folder (with
 junction) is followed, so the files of its target are updated. A group folder may also be a glob
 pattern (such as `./lib/*` or `./{lib,tools}/src`), which only matches folders (so `./lib/*` processes the
 sub-folders of `lib`, but not the files directly in it); a folder that exists is used as is, so its name
-may contain characters such as `(`, `)`, `{` or `}`, and a leading `!` is part of the folder name
-(it does not make a negative pattern, or an `!(...)` pattern). The folders are relative to the repo
-root (a leading `/` or a drive letter does not make a group folder absolute), which is:
+may contain characters such as `(`, `)`, `{` or `}`. A `!(...)` pattern matches the folders with another
+name, such as `./!(lib)` or `./lib/!(test|docs)` (also those whose name starts with a `.`, unless it lists
+them, such as `./!(lib|.*)`); it can only list the names of folders, not a path (so `./!(lib/a)` does not
+exclude `lib/a`, use `./lib/!(a)` for the other folders of `lib`). Any other leading `!` is part of the
+folder name (it does not make a negative pattern, so `!lib` does not exclude `lib`). The folders are
+relative to the repo root (a leading `/` or a drive letter does not make a group folder absolute), which is:
 
 - the folder passed with `-R <repoRoot>`, otherwise
 - the root of the git repo that contains the current folder (the closest folder with a `.git`,
@@ -462,10 +487,10 @@ It also exports the functions the CLI uses to read a configuration file:
 And `preProcess(cwd, args)` runs the `ts-preproc` command with the arguments, relative to the `cwd`
 folder. As the command does, it ends the process with exit code 1 (`process.exit(1)`) for invalid
 arguments (such as an unknown switch, or `null` arguments), after writing the help, while it throws an `Error` for any other
-problem that stops it (such as a configuration file that is not found, or an invalid `#if` expression). It loads the CLI (`dist/bin/ts-preproc.js`, which includes `globby`) when it is called, so the
+problem that stops it (such as a configuration file that is not found, or an invalid `#if` expression). It loads the CLI (`dist/bin/ts-preproc.js`, which includes `fast-glob`) when it is called, so the
 other functions do not load it, and only the CommonJS builds (`main`) support it: the ES module builds
 (`module`) do not refer to the CLI, and their `preProcess` throws an error. A bundler that bundles a
-CommonJS build includes the CLI (and `globby`) too, unless it leaves `dist/bin/ts-preproc.js` out.
+CommonJS build includes the CLI (and `fast-glob`) too, unless it leaves `dist/bin/ts-preproc.js` out.
 
 The `es5` builds only use ES5 syntax, but need Node.js (they use its `fs`, `path` and `vm` modules) with
 a `Proxy` (ES2015), which an `#if` expression is evaluated with. The type declarations can be used with
@@ -490,5 +515,5 @@ const result = lines.map((line) => line.value + (endings[line.ending] || "")).jo
 ## License
 
 MIT, see [LICENSE](https://github.com/nevware21/ts-build-tools/blob/main/LICENSE). The third-party packages
-that are bundled into the `dist` files (such as `globby` in the CLI) are listed with their licenses in
+that are bundled into the `dist` files (such as `fast-glob` in the CLI) are listed with their licenses in
 `dist/THIRD-PARTY-NOTICES.txt`.

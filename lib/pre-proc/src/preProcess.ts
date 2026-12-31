@@ -17,7 +17,7 @@ import { findRepoRoot } from "./utils";
 /**
  * Runs the `ts-preproc` command: processes the files of a source group of the config file, as
  * selected by the command line arguments. It is exported by the CLI bundle, which includes the
- * group processing (and globby), for the `preProcess` of the package.
+ * group processing (and fast-glob), for the `preProcess` of the package.
  * @param cwd - The working directory, which relative paths (such as the config file) are relative to
  * @param cmdArgs - The command line arguments
  */

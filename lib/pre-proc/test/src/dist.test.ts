@@ -323,7 +323,7 @@ function getPackedFiles(packDir: string): string[] {
     });
 
     const packed = JSON.parse(cp.execSync("npm pack --dry-run --json --ignore-scripts",
-        { cwd: packDir, env, encoding: "utf8", stdio: [ "ignore", "pipe", "pipe" ], timeout: 30000 }));
+        { cwd: packDir, env, encoding: "utf8", stdio: [ "ignore", "pipe", "pipe" ], timeout: 120000 }));
 
     return packed[0].files.map((file: { path: string }) => file.path.replace(/\\/g, "/")).sort();
 }
@@ -445,7 +445,7 @@ describe("dist", function () {
         expect(findNonEs5Syntax("x.js", "var a = ;")).to.deep.equal([ "Parse error: Expression expected." ]);
     });
 
-    it("does not include globby in the library builds, which do not load the CLI bundle", () => {
+    it("does not include fast-glob in the library builds, which do not load the CLI bundle", () => {
         const cliCode = fs.readFileSync(CLI, "utf8");
         const marker = "Patterns must be a string";
         expect(cliCode).contains(marker);
@@ -491,7 +491,7 @@ describe("dist", function () {
     });
 
     it("only loads Node.js built-in modules, as the package has no dependencies (they are bundled)", () => {
-        // globby and @nevware21/ts-utils are devDependencies, so they are not installed with the package
+        // fast-glob and @nevware21/ts-utils are devDependencies, so they are not installed with the package
         const pkg = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, "package.json"), "utf8"));
         expect(Object.keys(pkg.dependencies || {}).concat(Object.keys(pkg.peerDependencies || {}))).to.deep.equal([]);
 
@@ -515,7 +515,7 @@ describe("dist", function () {
             .to.deep.equal([ "url", "<dynamic>", "c" ]);
         expect(getLoadedModules("x.js", "var { require } = o; var { require: r } = o; var { x: require } = o; function f({ require }) {} var p = { get require() { return 1; } }; var q = { require };"))
             .to.deep.equal([ "<dynamic>" ]);
-        expect([ "fs", "node:fs", "path", "globby", "@nevware21/ts-utils", "<dynamic>" ].filter(isBuiltinModule)).to.deep.equal([ "fs", "node:fs", "path" ]);
+        expect([ "fs", "node:fs", "path", "fast-glob", "@nevware21/ts-utils", "<dynamic>" ].filter(isBuiltinModule)).to.deep.equal([ "fs", "node:fs", "path" ]);
     });
 
     it("only refers to the CLI bundle from the CommonJS builds", () => {
@@ -524,7 +524,7 @@ describe("dist", function () {
             expect(code, build).contains("require(\"../../bin/ts-preproc.js\")");
         });
 
-        // So bundlers of the ES module builds do not include it (with globby)
+        // So bundlers of the ES module builds do not include it (with fast-glob)
         [ "dist/es5/mod/preproc.js", "dist/es6/mod/preproc.js" ].forEach((build) => {
             const code = fs.readFileSync(path.join(PKG_ROOT, build), "utf8");
             expect(code, build).not.contains("require(");
@@ -538,21 +538,10 @@ describe("dist", function () {
         const names = entries.map((entry) => entry.substring(0, entry.indexOf(" ")));
         expect(names.slice().sort(), "sorted").to.deep.equal(names);
 
-        // The installed packages (which the dist files were built from): ts-utils, globby and each package
-        // that globby uses (also indirectly), whichever they are, except the ones whose code the bins do not
-        // use, so they are not bundled (when a new one is reported here, check that its code is not in the
-        // bins before adding it)
-        const notBundled = [
-            // The stream functions of globby (globbyStream), which the CLI does not use
-            "@sindresorhus/merge-streams"
-        ];
-        const dependencies = getDependencyTree("@nevware21/ts-utils", PKG_ROOT).concat(getDependencyTree("globby", PKG_ROOT));
-        const installed = dependencies.filter((entry) => notBundled.indexOf(entry.substring(0, entry.indexOf(" "))) === -1);
-        notBundled.forEach((name) => {
-            // Remove a package from the list once it is no longer installed
-            expect(dependencies.map((entry) => entry.substring(0, entry.indexOf(" "))), "notBundled").contains(name);
-        });
-        expect(installed.length > 2, "globby and its dependencies are installed").equals(true);
+        // The installed packages (which the dist files were built from): ts-utils, fast-glob and each package
+        // that fast-glob uses (also indirectly), whichever they are
+        const installed = getDependencyTree("@nevware21/ts-utils", PKG_ROOT).concat(getDependencyTree("fast-glob", PKG_ROOT));
+        expect(installed.length > 2, "fast-glob and its dependencies are installed").equals(true);
         expect(entries.map((entry) => entry.split("\n")[0].replace(/ \([^)]*\)$/, "")), "THIRD-PARTY-NOTICES.txt").to.deep.equal(installed.sort());
 
         entries.forEach((entry) => {
@@ -564,13 +553,16 @@ describe("dist", function () {
             expect(entry, lines[0]).match(/\n\n\S/);
         });
 
-        // The library builds only include ts-utils, the bins also include globby
+        // The library builds only include ts-utils, the bins also include fast-glob
         expect(entries.filter((entry) => entry.indexOf("dist/es5/main/preproc.js") !== -1).map((entry) => entry.substring(0, entry.indexOf(" "))))
             .to.deep.equal([ "@nevware21/ts-utils" ]);
-        expect(entries[names.indexOf("globby")]).contains("Included in: dist/bin/ts-preproc-restore.js, dist/bin/ts-preproc.js\n");
+        expect(entries[names.indexOf("fast-glob")]).contains("Included in: dist/bin/ts-preproc-restore.js, dist/bin/ts-preproc.js\n");
     });
 
-    it("does not publish source maps for the bins", () => {
+    it("does not publish source maps for the bins", function () {
+        // npm can take long to start on a busy computer
+        this.timeout(150000);
+
         [ "dist/bin/ts-preproc.js", "dist/bin/ts-preproc-restore.js" ].forEach((bin) => {
             expect(fs.readFileSync(path.join(PKG_ROOT, bin), "utf8"), bin).not.contains("//# sourceMappingURL=");
         });

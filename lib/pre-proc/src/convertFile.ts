@@ -6,13 +6,14 @@
  * Licensed under the MIT license.
  */
 
-import { arrForEach, asString, isStrictUndefined, objDeepCopy, objForEachKey, strReplace, strStartsWith, strSubstring } from "@nevware21/ts-utils";
+import { arrForEach, asString, isStrictUndefined, objDeepCopy, objForEachKey, strStartsWith, strSubstring } from "@nevware21/ts-utils";
 import { IStateContext } from "./interfaces/IStateContext";
 import { ILine } from "./getLines";
 import { IFileStateContext, processDirective } from "./processDirective";
 import { IState } from "./interfaces/IState";
 import { DefinedState, DirectiveType } from "./constants";
 import { getUnknownDirective, parseDirective } from "./directive";
+import { commentOut } from "./undef";
 
 /**
  * Called for each problem found while processing a file that does not stop the processing, such as
@@ -75,21 +76,11 @@ const calcState = (context: IFileStateContext): IState => {
 
 const applyUndefined = (theState: IState, theLine: string) => {
     let prefix = theState.prefix;
-    if (strStartsWith(theLine, prefix)) {
-        if(theState.name) {
-            return prefix + "//#:(" + theState.name + ") " + strSubstring(theLine, prefix.length);
-        }
-
-        return prefix + "//#: " + strSubstring(theLine, prefix.length);
+    if (!strStartsWith(theLine, prefix)) {
+        prefix = /^\s*/.exec(theLine)[0];
     }
 
-    return strReplace(theLine, /^(\s*)/, (all, g1) => {
-        if (theState.name) {
-            return g1 + "//#:(" + theState.name + ") ";
-        }
-
-        return g1 + "//#: ";
-    });
+    return commentOut(prefix, theState.name, strSubstring(theLine, prefix.length));
 }
 
 /**

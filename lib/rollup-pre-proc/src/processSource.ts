@@ -11,7 +11,7 @@ import * as fs from "fs";
 import * as path from "path";
 import MagicString from "magic-string";
 import type { SourceMap } from "magic-string";
-import { addDefinitionGroups, convertFile, findRepoRoot, getLines, isCommentedOut, isDirective, parseConfigText, undefSrc } from "@nevware21/ts-preproc";
+import { addDefinitionGroups, convertFile, findRepoRoot, getLines, isCommentedOut, isDirective, LineEnding, parseConfigText, undefSrc } from "@nevware21/ts-preproc";
 import type { ILine, IStateContext, IPreProcFile, PreProcReporter } from "@nevware21/ts-preproc";
 import { IProcessSourceOptions, IRollupPreProcOptions } from "./interfaces";
 
@@ -554,17 +554,18 @@ function writeKeyValue(value: any, parents: any[]): string {
 }
 
 /**
- * Returns a text that is the same for the same definitions, `removeExcluded` and `sourceMap` (the
- * values that change the result of the transform), which the plugin keeps in the meta-data of each
- * module it transforms, so a module that rollup restores from its cache is transformed again when they
- * differ. It is a hash, so the cache does not contain the values of the definitions (once for each
- * module). Returns `null` when the definitions cannot be written as text (see `writeKeyValue`), such as
- * a function or a value that refers to itself, so such a module is always transformed again.
+ * Returns a text that is the same for the same definitions, `removeExcluded`, `sourceMap` and `jsx`
+ * (whether rollup's jsx option is set, see `transformCode`): the values that change the result of the
+ * transform. The plugin keeps it in the meta-data of each module it transforms, so a module that rollup
+ * restores from its cache is transformed again when they differ. It is a hash, so the cache does not
+ * contain the values of the definitions (once for each module). Returns `null` when the definitions
+ * cannot be written as text (see `writeKeyValue`), such as a function or a value that refers to itself,
+ * so such a module is always transformed again.
  * Exported for the plugin and for testing; not part of the public package API.
  */
-export function getTransformKey(context: IStateContext, removeExcluded: boolean, sourceMap = true): string | null {
+export function getTransformKey(context: IStateContext, removeExcluded: boolean, sourceMap = true, jsx = false): string | null {
     try {
-        const text = "removeExcluded:" + removeExcluded + ",sourceMap:" + sourceMap + ",defs:" + writeKeyValue(context.defs, []);
+        const text = "removeExcluded:" + removeExcluded + ",sourceMap:" + sourceMap + ",jsx:" + jsx + ",defs:" + writeKeyValue(context.defs, []);
         return crypto.createHash("sha256").update(text).digest("hex");
     } catch (e) {
         return null;
@@ -618,39 +619,142 @@ function lineEndIdx(lines: ILine[], i: number, totalLen: number): number {
 }
 
 /**
- * Replaces a line's original text (`orgValue`) with its new text (`value`), editing only the part
- * that differs so the unchanged characters keep their exact source map positions. A zero-length
- * edit (such as commenting out an empty line) becomes an insert.
- * @param restored - The line was restored from `//#:`, so only its indentation is before the removed
- * text: a `/` at the start of its code (such as of a regular expression) is not that of the `//#:`
+ * A change of the code: the text from `from` up to `to` is replaced with `text` (or `text` is inserted
+ * at `from` when they are the same).
  */
-function replaceLine(ms: MagicString, line: ILine, restored: boolean) {
+interface IEdit {
+    from: number;
+    to: number;
+    text: string;
+}
+
+/**
+ * Matches the ends of a line that MagicString does not count as one, as it only counts an LF (which is
+ * also the end of a CR LF): a CR, a line separator and a paragraph separator.
+ */
+const OTHER_LINE_ENDS_REGEX = /\r(?!\n)|[\u2028\u2029]/g;
+
+/**
+ * Applies the edits to the code.
+ */
+function applyEdits(code: string, edits: IEdit[]): MagicString {
+    const ms = new MagicString(code);
+    edits.forEach((edit) => {
+        if (edit.from === edit.to) {
+            ms.prependRight(edit.from, edit.text);
+        } else if (edit.text) {
+            // Unlike overwrite, this keeps the text that was inserted in front of it
+            ms.update(edit.from, edit.to, edit.text);
+        } else {
+            ms.remove(edit.from, edit.to);
+        }
+    });
+
+    return ms;
+}
+
+/**
+ * Returns the edits for the copy of the code that has an LF in place of each of the other ends of a line
+ * (see `createResult`). They only differ where the edits remove all of the text between a CR and an LF, which
+ * become a CR LF, so one end of a line, while the copy would have two: its first one is then removed too.
+ * @param edits - The edits of the code, in increasing order
+ */
+function getLfEdits(code: string, edits: IEdit[]): IEdit[] {
+    const lfEdits = edits.map((edit) => {
+        return { from: edit.from, to: edit.to, text: edit.text.replace(OTHER_LINE_ENDS_REGEX, "\n") };
+    });
+
+    // The first of the edits that follow each other, and whether they only remove text
+    let first = 0;
+    let isRemoved = true;
+    edits.forEach((edit, idx) => {
+        if (idx && edits[idx - 1].to !== edit.from) {
+            first = idx;
+            isRemoved = true;
+        }
+
+        isRemoved = isRemoved && !edit.text;
+
+        const next = edits[idx + 1];
+        const from = edits[first].from;
+        if (isRemoved && (!next || next.from !== edit.to) && code.charAt(edit.to) === "\n" && code.charAt(from - 1) === "\r") {
+            lfEdits[first].from--;
+        }
+    });
+
+    return lfEdits;
+}
+
+/**
+ * Returns the length of the text that a character of a line has at the end of `text`: 1 for the character
+ * itself, 3 when it is URL encoded (as ts-preproc does for some characters of a commented out line), or 0
+ * when the text ends with something else.
+ */
+function getCharLength(text: string, end: number, ch: string): number {
+    if (end > 0 && text.charAt(end - 1) === ch) {
+        return 1;
+    }
+
+    return /[@#%]/.test(ch) && end > 2 && text.substring(end - 3, end) === encodeURIComponent(ch) ? 3 : 0;
+}
+
+/**
+ * Replaces a line's original text (`orgValue`) with its new text (`value`), editing only the parts
+ * that differ so the unchanged characters keep their exact source map positions. A zero-length
+ * edit (such as commenting out an empty line) becomes an insert.
+ * @param restored - The line without the `//#:` (if any), whose code is at the end of both texts, where
+ * ts-preproc may have encoded some of its characters
+ */
+function replaceLine(edits: IEdit[], line: ILine, restored: string) {
     const org = line.orgValue;
     const value = line.value;
-    const maxLen = Math.min(org.length, value.length);
-    const maxStart = restored ? Math.min(maxLen, /^\s*/.exec(org)[0].length) : maxLen;
+    const codeStart = /^\s*/.exec(restored)[0].length;
+    const codeEdits: IEdit[] = [];
 
+    // The code from its end, so what is left of the texts is the indentation and the //#:
+    let orgLen = org.length;
+    let valueLen = value.length;
+    for (let lp = restored.length - 1; lp >= codeStart; lp--) {
+        const ch = restored.charAt(lp);
+        const orgChar = getCharLength(org, orgLen, ch);
+        const valueChar = getCharLength(value, valueLen, ch);
+        if (!orgChar || !valueChar) {
+            // Such as when only the text after a line separator was restored
+            break;
+        }
+
+        if (orgChar !== valueChar) {
+            codeEdits.push({
+                from: line.idx + orgLen - orgChar,
+                to: line.idx + orgLen,
+                text: value.substring(valueLen - valueChar, valueLen)
+            });
+        }
+
+        orgLen -= orgChar;
+        valueLen -= valueChar;
+    }
+
+    const maxLen = Math.min(orgLen, valueLen);
     let start = 0;
-    while (start < maxStart && org.charCodeAt(start) === value.charCodeAt(start)) {
+    while (start < maxLen && org.charCodeAt(start) === value.charCodeAt(start)) {
         start++;
     }
 
     let end = 0;
-    while (end < maxLen - start && org.charCodeAt(org.length - 1 - end) === value.charCodeAt(value.length - 1 - end)) {
+    while (end < maxLen - start && org.charCodeAt(orgLen - 1 - end) === value.charCodeAt(valueLen - 1 - end)) {
         end++;
     }
 
     const from = line.idx + start;
-    const to = line.idx + org.length - end;
-    const insert = value.substring(start, value.length - end);
-    if (from < to) {
-        if (insert) {
-            ms.overwrite(from, to, insert);
-        } else {
-            ms.remove(from, to);
-        }
-    } else if (insert) {
-        ms.prependRight(from, insert);
+    const to = line.idx + orgLen - end;
+    const text = value.substring(start, valueLen - end);
+    if (from < to || text) {
+        edits.push({ from, to, text });
+    }
+
+    for (let lp = codeEdits.length - 1; lp >= 0; lp--) {
+        edits.push(codeEdits[lp]);
     }
 }
 
@@ -660,25 +764,42 @@ function replaceLine(ms: MagicString, line: ILine, restored: boolean) {
  */
 export interface ITransformResult extends IProcessResult {
     /**
-     * `true` when code that is not commented out was moved (a removed line, or a line restored from
-     * `//#:`), so a `null` map (which tells rollup that the code was not moved) would not match.
-     * Commenting out a line only moves its code into the comment.
+     * `true` when code that is not commented out was moved (a removed line, a line restored from
+     * `//#:`, or a commented out line whose code may still be used, such as in JSX, or that ends with a
+     * CR only when that is not counted as the end of a line, see `transformCode`), so a `null` map
+     * (which tells rollup that the code was not moved) would not match.
+     * Otherwise commenting out a line only moves its code into the comment.
      */
     moved: boolean;
 }
 
-function createResult(ms: MagicString, id: string | undefined, sourceMap: boolean, moved: boolean): ITransformResult {
-    return {
-        code: ms.toString(),
+/**
+ * Returns the result of applying the edits to the code.
+ * @param allLineEnds - Whether the source map counts every end of a line, rather than only an LF
+ */
+function createResult(code: string, edits: IEdit[], id: string | undefined, sourceMap: boolean, moved: boolean, allLineEnds: boolean): ITransformResult {
+    const ms = applyEdits(code, edits);
+    let map: SourceMap | null = null;
+    if (sourceMap) {
+        // MagicString only counts an LF as the end of a line, so for a map that counts all of them it is
+        // generated for a copy of the code that has an LF in place of each of the others. They are also
+        // one character, so the positions of the edits (and the columns) are the same
+        const lfCode = allLineEnds ? code.replace(OTHER_LINE_ENDS_REGEX, "\n") : code;
+        const mapMs = lfCode === code ? ms : applyEdits(lfCode, getLfEdits(code, edits));
+
         // At word resolution (a mapping for each word and each other character), as the code of
         // each line is moved as a whole
-        map: sourceMap ? ms.generateMap({
+        map = mapMs.generateMap({
             source: id,
             hires: "boundary",
             includeContent: true
-        }) : null,
-        moved
-    };
+        });
+        if (mapMs !== ms) {
+            map.sourcesContent = [ code ];
+        }
+    }
+
+    return { code: ms.toString(), map, moved };
 }
 
 /**
@@ -689,14 +810,23 @@ function createResult(ms: MagicString, id: string | undefined, sourceMap: boolea
 const USED_CODE_REGEX = /\*\/|`|\$\{|[\u2028\u2029]/;
 
 /**
+ * Matches the path of a JSX module.
+ */
+const JSX_REGEX = /\.[jt]sx$/i;
+
+/**
  * Applies the directives to the code using an already built context. The problems that do not stop
  * the processing (such as an unknown directive) are passed to `report`, or written to `console.error`
  * when it is not set; an invalid `#if` expression throws an error with the `line` it was found on.
  * Exported for the plugin; not part of the public package API.
  * @param sourceMap - Whether to generate the source map, or `"moved"` to only generate it when the
  * position of any code changed: otherwise the `map` is `null`, as when no source map is generated
+ * @param jsx - Whether the code may have JSX, also when the module is not a .jsx or .tsx module (such
+ * as when rollup's `jsx` option is set)
+ * @param allLineEnds - Whether the source map counts a CR, a line separator and a paragraph separator as
+ * the end of a line, as Rollup 5.0.3 and later do, rather than only an LF, as the earlier versions do
  */
-export function transformCode(code: string, context: IStateContext, removeExcluded: boolean, id?: string, report?: PreProcReporter, sourceMap: boolean | "moved" = true): ITransformResult | null {
+export function transformCode(code: string, context: IStateContext, removeExcluded: boolean, id?: string, report?: PreProcReporter, sourceMap: boolean | "moved" = true, jsx = false, allLineEnds = false): ITransformResult | null {
     const lines = getLines(code);
 
     // Restore any lines commented out (//#:) by an earlier ts-preproc pass, keeping the
@@ -709,27 +839,29 @@ export function transformCode(code: string, context: IStateContext, removeExclud
     // Comment out the excluded lines (modifies line.value in place)
     convertFile(context, lines, report);
 
-    let ms: MagicString | null = null;
+    // The text of JSX has no comments, so the code of any commented out line of a .jsx or .tsx module
+    // (or of any module, when the code may have JSX) may still be used
+    const isJsx = jsx || (!!id && JSX_REGEX.test(getModulePath(id)));
+    const edits: IEdit[] = [];
     let moved = false;
-    let used = false;
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
         if (removeExcluded && (line.value !== restored[i] || isDirective(restored[i]))) {
             // Remove mode: drop the directive lines and the excluded lines, including their line endings
-            ms = ms || new MagicString(code);
-            ms.remove(line.idx, lineEndIdx(lines, i, code.length));
+            edits.push({ from: line.idx, to: lineEndIdx(lines, i, code.length), text: "" });
             moved = true;
         } else if (line.value !== line.orgValue) {
-            // A line that is not commented out was restored from //#:, so its code was moved
+            // The code was moved when the line was restored from //#: (so it is not commented out), when
+            // code of the commented out line may still be used (see USED_CODE_REGEX and isJsx), or when the
+            // line ends with a CR only and the source maps only count an LF as the end of a line: the code
+            // of the lines that follow it, up to the next LF, was then moved too
             const isRestored = !isCommentedOut(line.value);
-            ms = ms || new MagicString(code);
-            replaceLine(ms, line, isRestored);
-            moved = moved || isRestored;
-            used = used || USED_CODE_REGEX.test(line.value);
+            replaceLine(edits, line, restored[i]);
+            moved = moved || isRestored || isJsx || USED_CODE_REGEX.test(line.value) || (!allLineEnds && line.ending === LineEnding.Mac);
         }
     }
 
-    return ms ? createResult(ms, id, sourceMap === "moved" ? moved || used : sourceMap, moved) : null;
+    return edits.length ? createResult(code, edits, id, sourceMap === "moved" ? moved : sourceMap, moved, allLineEnds) : null;
 }
 
 /**
@@ -740,27 +872,25 @@ export function transformCode(code: string, context: IStateContext, removeExclud
  * @param moduleStarts - The positions at which the code of a module starts after other code on the
  * same line (see `getModuleStarts`), in increasing order: the first line of such a module is removed
  * from that position (keeping its line ending) when it is a preprocessor comment.
+ * @param allLineEnds - Whether the source map counts every end of a line (see `transformCode`)
  * Exported for the plugin and for testing; not part of the public package API.
  */
-export function cleanCode(code: string, id?: string, sourceMap = true, moduleStarts?: number[]): ITransformResult | null {
+export function cleanCode(code: string, id?: string, sourceMap = true, moduleStarts?: number[], allLineEnds = false): ITransformResult | null {
     const lines = getLines(code);
     const starts = moduleStarts || [];
-
-    let ms: MagicString | null = null;
+    const edits: IEdit[] = [];
     let next = 0;
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
         const end = line.idx + line.value.length;
         if (isPreProcComment(line.value)) {
-            ms = ms || new MagicString(code);
-            ms.remove(line.idx, lineEndIdx(lines, i, code.length));
+            edits.push({ from: line.idx, to: lineEndIdx(lines, i, code.length), text: "" });
         } else {
             // The first line of a module that starts after other code on this line (output.compact)
             for (; next < starts.length && starts[next] < end; next++) {
                 const start = starts[next];
                 if (isPreProcComment(code.substring(start, end))) {
-                    ms = ms || new MagicString(code);
-                    ms.remove(start, end);
+                    edits.push({ from: start, to: end, text: "" });
                     break;
                 }
             }
@@ -773,7 +903,7 @@ export function cleanCode(code: string, id?: string, sourceMap = true, moduleSta
     }
 
     // The lines after a removed line are moved
-    return ms ? createResult(ms, id, sourceMap, true) : null;
+    return edits.length ? createResult(code, edits, id, sourceMap, true, allLineEnds) : null;
 }
 
 /**

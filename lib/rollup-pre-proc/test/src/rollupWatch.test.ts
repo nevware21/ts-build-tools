@@ -9,7 +9,8 @@
 import * as fs from "fs";
 import * as path from "path";
 import { expect } from "@nevware21/tripwire";
-import { watch, RollupWatcher, RollupWatcherEvent } from "rollup";
+import { watch, Plugin, RollupWatcher, RollupWatcherEvent } from "rollup";
+import typescript from "rollup-plugin-typescript2";
 import { rollupPreProc } from "../../src/index";
 import { createTempDir, removeTempDir, writeConfig } from "./testUtils";
 
@@ -77,8 +78,11 @@ describe("rollup watch", function () {
      * 3 seconds and rollup did not report a change, it writes the last change again, in case the
      * watcher missed it (such as a change made before the watcher of the file was ready, on a busy
      * machine); a change that rollup reported is not written again, so a plugin that ignores it fails.
+     * @param before - The plugins before the rollup-pre-proc plugin
+     * @param after - The plugins after the rollup-pre-proc plugin
+     * @param input - The name of the input module
      */
-    function startWatch(): (matches: (result: IBuildResult) => boolean, what: string) => Promise<IBuildResult> {
+    function startWatch(before: Plugin[] = [], after: Plugin[] = [], input = "src/main.js"): (matches: (result: IBuildResult) => boolean, what: string) => Promise<IBuildResult> {
         const outFile = path.join(dir, "out/main.js");
         const results: IBuildResult[] = [];
         let ends = 0;
@@ -96,9 +100,9 @@ describe("rollup watch", function () {
         };
 
         watcher = watch({
-            input: path.join(dir, "src/main.js"),
+            input: path.join(dir, input),
             output: { file: outFile, format: "es" },
-            plugins: [ rollupPreProc({ configFile: "preproc.json", cwd: dir, sourceGroup: "src" }) ],
+            plugins: [ ...before, rollupPreProc({ configFile: "preproc.json", cwd: dir, sourceGroup: "src" }), ...after ],
             onwarn: () => { /* ignore */ },
             watch: { buildDelay: 50, clearScreen: false }
         });
@@ -216,6 +220,61 @@ describe("rollup watch", function () {
             expect(result.code).contains("console.log(\"dbg2\");");
             expect(result.code).not.contains("//#:(!DEBUG) console.log(\"dbg2\");");
             expect(result.code).contains("x = 2");
+        });
+    });
+
+    it("builds again when a config file that was invalid from the start is fixed, also when an earlier plugin loads a module", () => {
+        writeConfig(dir, "{ \"groups\": ");
+        fs.writeFileSync(path.join(dir, "src/main.js"), "// #ifdef DEBUG\nconsole.log(\"debug\");\n// #endif\nexport const x = 1;\n");
+
+        // Its sequential buildStart hook fails the build before the one of the rollup-pre-proc plugin is called
+        const loader: Plugin = {
+            name: "loader",
+            buildStart: {
+                sequential: true,
+                handler() {
+                    return this.load({ id: path.join(dir, "src/main.js") }).then(() => { /* loaded */ });
+                }
+            }
+        };
+
+        const waitForBuild = startWatch([ loader ]);
+        return waitForBuild((build) => !!build.error, "that fails").then((result) => {
+            expect(result.error.message).contains("Unable to parse config file");
+            return changeLater("preproc.json", { default: { definition: "prod" }, groups: { src: [ "./src" ] }, definitions: { prod: {} } })
+                .then(() => waitForBuild(hasCode("//#:(!DEBUG) console.log(\"debug\");"), "with the debug code commented out"));
+        }).then((result) => {
+            expect(result.code).contains("x = 1");
+        });
+    });
+
+    it("builds again with rollup-plugin-typescript2 when a module changes, also when another one does not compile with all of its blocks", () => {
+        // rollup-plugin-typescript2 type-checks all of the modules at the end of each build, and reads the
+        // ones that rollup did not transform again from disk
+        writeConfig(dir, { default: { definition: "prod" }, groups: { src: [ "./src" ] }, definitions: { prod: {}, debug: { DEBUG: true } } });
+        fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({
+            compilerOptions: { target: "ES2017", module: "ESNext", moduleResolution: "node", strict: true, sourceMap: true },
+            include: [ "src/**/*.ts" ]
+        }));
+        fs.writeFileSync(path.join(dir, "src/mode.ts"), "//# ifdef DEBUG\nexport const mode: string = \"debug\";\n//# else\nexport const mode: string = \"release\";\n//# endif\n");
+        const main = (value: number) => "import { mode } from \"./mode\";\nexport const x = " + value + ";\nconsole.log(mode);\n";
+        fs.writeFileSync(path.join(dir, "src/main.ts"), main(1));
+
+        const rpt2 = typescript({ cwd: dir, tsconfig: path.join(dir, "tsconfig.json"), cacheRoot: path.join(dir, ".rpt2_cache"), clean: true });
+        const waitForBuild = startWatch([], [ rpt2 ], "src/main.ts");
+        return waitForBuild(hasCode("x = 1", "\nconst mode = \"release\";"), "of the first version").then(() => {
+            return changeLater("src/main.ts", main(2))
+                .then(() => waitForBuild(hasCode("x = 2", "\nconst mode = \"release\";"), "of the second version"));
+        }).then(() => {
+            return changeLater("src/main.ts", main(3))
+                .then(() => waitForBuild(hasCode("x = 3", "\nconst mode = \"release\";"), "of the third version"));
+        }).then(() => {
+            // Also with the other branch
+            return changeLater("preproc.json", { default: { definition: "debug" }, groups: { src: [ "./src" ] }, definitions: { prod: {}, debug: { DEBUG: true } } })
+                .then(() => waitForBuild(hasCode("x = 3", "\nconst mode = \"debug\";"), "with the debug code"));
+        }).then(() => {
+            return changeLater("src/main.ts", main(4))
+                .then(() => waitForBuild(hasCode("x = 4", "\nconst mode = \"debug\";"), "of the fourth version"));
         });
     });
 });

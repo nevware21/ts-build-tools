@@ -16,7 +16,17 @@ describe("parseArgs", () => {
     let originalArgv: string[];
     let originalEnv: { [name: string]: string | undefined };
 
+    // The messages that parseArgs writes to console.error, which the tests check (rather than writing
+    // them to the output of the build)
+    let errors: string[];
+    let originalError: typeof console.error;
+
     beforeEach(() => {
+        errors = [];
+        originalError = console.error;
+        console.error = (...args: any[]) => {
+            errors.push(args.join(" "));
+        };
         originalArgv = process.argv;
         process.argv = ["node", "script"];
         originalEnv = {};
@@ -27,6 +37,7 @@ describe("parseArgs", () => {
     });
 
     afterEach(() => {
+        console.error = originalError;
         process.argv = originalArgv;
         npmNames.forEach((name) => {
             if (originalEnv[name] === undefined) {
@@ -41,6 +52,7 @@ describe("parseArgs", () => {
         process.argv = [];
         const result = parseArgs();
         expect(result).to.be.null();
+        expect(errors).deep.equals([ "!!! Invalid number of arguments -- 0" ]);
     });
 
     it("should return null if no arguments are provided", () => {
@@ -93,6 +105,14 @@ describe("parseArgs", () => {
                 expect(parseArgs(), name + " " + file).to.be.null();
             });
         });
+        expect(errors).deep.equals([
+            "!!! Missing file [undefined] for -C",
+            "!!! Missing file [undefined] for -c",
+            "!!! Missing file [] for -C",
+            "!!! Missing file [] for -c",
+            "!!! Missing file [-stage] for -C",
+            "!!! Missing file [-stage] for -c"
+        ]);
     });
 
     it("should return null if npm didn't pass a switch on", () => {
@@ -112,6 +132,9 @@ describe("parseArgs", () => {
             });
             delete process.env["npm_config_" + name];
         });
+        expect(errors.length).equals(2);
+        expect(errors[0]).contains("!!! npm didn't pass the -stage on");
+        expect(errors[1]).contains("!!! npm didn't pass the -test on");
     });
 
     it("should set stage if '-stage' argument is provided", () => {
@@ -143,18 +166,21 @@ describe("parseArgs", () => {
             process.argv = ["node", "script", "-tag"].concat(tag === undefined ? [] : [ tag ]);
             expect(parseArgs(), String(tag)).to.be.null();
         });
+        expect(errors).deep.equals([ "undefined", "", "-test", "a b", "next;ls", "$(ls)", "\"" ].map((tag) => "!!! Missing or invalid tag [" + tag + "] for -tag"));
     });
 
     it("should return null if an unknown switch is provided", () => {
         process.argv.push("-unknown");
         const result = parseArgs();
         expect(result).to.be.null();
+        expect(errors).deep.equals([ "!!! Unknown switch [-unknown] detected" ]);
     });
 
     it("should return null if multiple non-switch arguments are provided", () => {
         process.argv.push("group1", "group2");
         const result = parseArgs();
         expect(result).to.be.null();
+        expect(errors).deep.equals([ "!!! Invalid Argument [group2] detected" ]);
     });
 });
 

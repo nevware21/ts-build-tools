@@ -136,7 +136,7 @@ function getPackedFiles(packDir: string): string[] {
     });
 
     const packed = JSON.parse(cp.execSync("npm pack --dry-run --json --ignore-scripts",
-        { cwd: packDir, env, encoding: "utf8", stdio: [ "ignore", "pipe", "pipe" ], timeout: 30000 }));
+        { cwd: packDir, env, encoding: "utf8", stdio: [ "ignore", "pipe", "pipe" ], timeout: 120000 }));
 
     return packed[0].files.map((file: { path: string }) => file.path.replace(/\\/g, "/")).sort();
 }
@@ -172,7 +172,10 @@ describe("dist", function () {
         removeTempDir(dir);
     });
 
-    it("only publishes the README, the LICENSE and the dist files", () => {
+    it("only publishes the README, the LICENSE and the dist files", function () {
+        // npm can take long to start on a busy computer
+        this.timeout(150000);
+
         // npm packs a copy of the package (its package.json and .npmignore) with the files that are not
         // published (the LICENSE is copied into the package by its prepack script, which is not run here)
         const packDir = path.join(dir, "pack");

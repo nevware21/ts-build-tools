@@ -543,6 +543,99 @@ describe("processSource - comment-out mode", () => {
             });
         });
     });
+
+    // Lines that ts-preproc encodes when it comments them out, as bundlers, minifiers and TypeScript read the
+    // annotations in any comment, and apply them to the code that follows it
+    const ENCODED: string[] = [
+        "const a = /*#__PURE__*/ u1(u2());",
+        "    const a = /* @__PURE__ */ u1(u2());",
+        "u1(/*#__PURE__*/ u2(), /*@__PURE__*/ u3());",
+        "#__PURE__ u1",
+        "@u1() u2",
+        "@#% u1 %@# u2 #%@",
+        "//#__PURE__ u1",
+        "/** @internal */ export function u1() {}",
+        "import { u1 } from \"@internal/u2\";",
+        "/** @jsx u1 @jsxFrag u2 */",
+        " * @internal",
+        "u1(\"%40 %23 %25 #\", u2 % u3);",
+        "@"
+    ];
+
+    // Lines that it does not encode
+    const NOT_ENCODED: string[] = [ "u1(\"%40 %23 %25\", u2 % u3);", "%", "// %40internal u1" ];
+
+    const encode = (text: string) => text.replace(/[@#%]/g, (ch) => encodeURIComponent(ch));
+    const getCode = (line: string) => "// #ifdef NOPE\n" + line + "\n// #endif\nlive();\n";
+    const getCommented = (text: string) => ENCODED.indexOf(text) >= 0 ? "//#:(%!NOPE) " + encode(text) : "//#:(!NOPE) " + text;
+
+    it("encodes the annotations of the lines that it comments out, so they don't apply to the code that follows", () => {
+        expect(processSource(getCode("/*#__PURE__*/ a(\"@b\") % 2;"), {}).code).equals(getCode("//#:(%!NOPE) /*%23__PURE__*/ a(\"%40b\") %25 2;"));
+
+        ENCODED.concat(NOT_ENCODED).forEach((text) => {
+            const expected = getCode(getCommented(text));
+            expect(processSource(getCode(text), {}).code, text).equals(expected);
+
+            // Also after another line that is commented out
+            expect(processSource(getCode("first();\n" + text), {}).code, text).equals(getCode("//#:(!NOPE) first();\n" + getCommented(text)));
+
+            // Also a line that an earlier version of the ts-preproc CLI commented out, which it did not encode
+            [ "//#:(!NOPE) ", "//#: ", "// #:(!OTHER) " ].forEach((prefix) => {
+                const code = getCode(prefix + text);
+                const result = processSource(code, {});
+                expect(result ? result.code : code, prefix + text).equals(expected);
+            });
+
+            // Nothing is left to change
+            expect(processSource(expected, {}), text).equals(null);
+        });
+
+        // Not the other code
+        [
+            "const a = /*#__PURE__*/ u1();",
+            "/** @internal */\nexport const a = \"%40\";",
+            "// #ifndef NOPE\n/*@__PURE__*/ u1();\n/** @internal */\n// #endif"
+        ].forEach((code) => {
+            expect(processSource(code, {}), code).equals(null);
+        });
+
+        // Nor the lines that are removed
+        const removed = processSource("// #ifdef NOPE\n/*#__PURE__*/ u1();\n// #endif\n/*#__PURE__*/ u2();\n", { removeExcluded: true });
+        expect(removed.code).equals("/*#__PURE__*/ u2();\n");
+    });
+
+    it("restores the exact text of the lines that were commented out", () => {
+        ENCODED.concat(NOT_ENCODED).forEach((text) => {
+            // By this version, and by an earlier version of the ts-preproc CLI
+            [ getCommented(text), "//#:(!NOPE) " + text ].forEach((line) => {
+                expect(processSource(getCode(line), { definitions: { NOPE: 1 } }).code, line).equals(getCode(text));
+                expect(processSource(getCode(line), { definitions: { NOPE: 1 }, removeExcluded: true }).code, line).equals(text + "\nlive();\n");
+            });
+        });
+
+        // Not the text before a line separator, when only the text after it was commented out
+        expect(processSource("u1(\"%40 @\");\u2028//#:(%!A) u3(\"%40\");\n", {}).code).equals("u1(\"%40 @\");\u2028u3(\"@\");\n");
+    });
+
+    it("maps the code of a line that is encoded or restored", () => {
+        ENCODED.concat(NOT_ENCODED).forEach((text) => {
+            const check = (code: string, definitions: { [name: string]: any }) => {
+                const result = processSource(code, { definitions }, "a.js");
+                [ "u1", "u2", "u3", "live" ].filter((name) => code.indexOf(name) >= 0).forEach((name) => {
+                    expect(originalPosition(result.map, findPosition(result.code, name)), name + " in " + code).to.deep.equal(sourcePosition(0, code, name));
+                });
+            };
+
+            check(getCode(text), {});
+            check(getCode("    " + text), {});
+            check(getCode(getCommented(text)), { NOPE: 1 });
+            check(getCode("//#:(!NOPE) " + text), { NOPE: 1 });
+            if (ENCODED.indexOf(text) >= 0) {
+                // Commented out by an earlier version of the ts-preproc CLI, and still excluded
+                check(getCode("//#:(!NOPE) " + text), {});
+            }
+        });
+    });
 });
 
 // ---------------------------------------------------------------------------
@@ -797,6 +890,9 @@ describe("cleanCode", () => {
     it("does not remove a comment that ts-preproc does not restore", () => {
         const code = "//#:foo\n//#:(!A)b();\n//  #: c();\n//#:(!A) d();\n";
         expect(cleanCode(code, "bundle.js").code).equals("//#:foo\n//#:(!A)b();\n//  #: c();\n");
+
+        // Nor a line with code before a line separator
+        expect(cleanCode("a();\u2028//#: b();\n//#: c();\nd();\n", "bundle.js").code).equals("a();\u2028//#: b();\nd();\n");
     });
 
     it("does not generate a source map when sourceMap is false", () => {

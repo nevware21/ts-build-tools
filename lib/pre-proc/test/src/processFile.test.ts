@@ -184,4 +184,21 @@ describe("processFile", function () {
         expect(readFile(file)).equals("//#ifdef DEBUG\ndebug();\n//#endif\n//#endfi\n//#if A &&\n");
         expect(errors).to.deep.equal([]);
     });
+
+    it("encodes the lines that have an @ or a #, and restores the exact file", () => {
+        const content = "//#ifdef DEBUG\r\n/** @internal */\r\nthis.#a = \"50% %40 \u00e9\";\r\ndebug(\"%23\");\r\n//#endif\r\n";
+        const file = writeFile("encoded.ts", content);
+        const processed = "//#ifdef DEBUG\r\n//#:(%!DEBUG) /** %40internal */\r\n//#:(%!DEBUG) this.%23a = \"50%25 %2540 \u00e9\";\r\n//#:(!DEBUG) debug(\"%23\");\r\n//#endif\r\n";
+
+        // Processing it again doesn't change it
+        [ 1, 1 ].forEach((expected) => {
+            processFile({ defs: {} }, false, file);
+            expect(readFile(file)).equals(processed);
+            expect(updated.length).equals(expected);
+        });
+
+        processFile({ defs: {} }, true, file);
+        expect(readFile(file)).equals(content);
+        expect(errors).to.deep.equal([]);
+    });
 });

@@ -31,7 +31,8 @@ describe("package", () => {
     });
 
     it("publishes the CLI script without its source map, and not the files used to build it", function () {
-        this.timeout(60000);
+        // npm can take long to start on a busy computer
+        this.timeout(150000);
         expect(fs.existsSync(path.join(PKG_ROOT, BIN)), "Build the package first: " + BIN).equals(true);
         expect(fs.readFileSync(path.join(PKG_ROOT, BIN), "utf8")).not.contains("//# sourceMappingURL=");
 
@@ -55,7 +56,7 @@ describe("package", () => {
                 }
             });
 
-            const packed = JSON.parse(cp.execSync("npm pack --dry-run --json --ignore-scripts", { cwd: dir, env, encoding: "utf8", stdio: [ "ignore", "pipe", "pipe" ], timeout: 30000 }));
+            const packed = JSON.parse(cp.execSync("npm pack --dry-run --json --ignore-scripts", { cwd: dir, env, encoding: "utf8", stdio: [ "ignore", "pipe", "pipe" ], timeout: 120000 }));
             expect(packed[0].files.map((file: { path: string }) => file.path.replace(/\\/g, "/")).sort()).to.deep.equal(PUBLISHED);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });

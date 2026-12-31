@@ -71,13 +71,16 @@ export interface IProcessSourceOptions {
      * When `false`, no source maps are generated for the changes, which is faster for large files
      * (the `map` of the `processSource` result is then `null`). A module whose lines are only
      * commented out keeps its mappings (the plugin returns a `null` map, as the code is not moved),
-     * while for a module whose code is moved (removed lines, lines restored from `//#:`, or the
-     * `processBundle` cleanup of a chunk) the plugin leaves the map out of its result: in a build with
-     * source maps, rollup then has no mappings for it and reports a `SOURCEMAP_BROKEN` warning.
+     * while for a module whose code is moved (removed lines, lines restored from `//#:`, commented out
+     * lines that end with a CR only (before Rollup 5.0.3) or whose code may still be used (such as in a
+     * `.jsx` or `.tsx` module, or any module when rollup's `jsx` option is set), or the `processBundle`
+     * cleanup of a chunk) the plugin leaves the map out of its result: in a build with source maps, rollup
+     * then has no mappings for it and reports a `SOURCEMAP_BROKEN` warning.
      * Default: `true`. The source maps have a mapping for each word and each other character, as the
      * code of each line is moved as a whole. With Rollup 4.55 or later, the plugin also does not generate
-     * them for a module whose code is not moved, as its mappings are then already correct (except for a
-     * `.jsx` or `.tsx` module, and in the Vite dev server), and with any version for the `processBundle`
+     * them for a module whose code is not moved, as its mappings are then already correct (except in the
+     * Vite dev server, and when the build has more than one instance of the plugin, as a later one may
+     * restore the lines that an earlier one commented out), and with any version for the `processBundle`
      * cleanup of an output without source maps.
      */
     sourceMap?: boolean;
