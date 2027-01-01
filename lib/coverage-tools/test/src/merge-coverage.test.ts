@@ -144,6 +144,21 @@ describe("merge-coverage CLI", () => {
         });
     });
 
+    it("only skips the coverage file of a folder below the coverage root when its name is coverage", function () {
+        this.timeout(60000);
+
+        // The names of the other folders only end with it
+        const root = path.join(dir, "coverage");
+        const files = [ "node-coverage", "web_coverage", "pkg/mycoverage" ].map((name, idx) => addCoverage(root, name, "a" + idx)).sort();
+        addCoverage(root, "coverage", "b");
+        addCoverage(root, "pkg/coverage", "c");
+
+        const output = run(root);
+        expect(output).contains("Found 3 coverage files to merge:");
+        expect(output).contains("/coverage/node-coverage/coverage-final.json");
+        expect(getMerged(root)).deep.equals(files);
+    });
+
     it("does not merge the merged file of an earlier run again, whatever the name of the coverage root", function () {
         this.timeout(60000);
 

@@ -21,6 +21,12 @@ import { findFiles, findPath, getJson, getReportPath, isBelowFolder, normalizeCo
 
 export { IMergeCoverageArgs, normalizeCoverageKeys };
 
+/**
+ * Matches the merged file of a coverage folder (relative to the coverage root), which must be the complete name
+ * of the folder, so not one that only ends with it (such as "node-coverage")
+ */
+const MERGED_FILE_REGEX = /(^|\/)coverage\/coverage-final\.json$/;
+
 export function findCoverage(thePath: string): string {
     let foundPath = findPath((thePath) => {
         if (fs.existsSync(thePath + "coverage")) {
@@ -63,7 +69,7 @@ export function mergeCoverage(cfg: IMergeCoverageArgs) {
     const rootPrefix = rootPath.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
     const mergedFile = rootPrefix + "coverage-final.json";
     let foundFiles = findFiles(rootPath, "coverage-final.json")
-        .filter((possibleFile: string) => (possibleFile.indexOf("report") === -1 && possibleFile.indexOf("coverage/coverage-final.json") === -1))
+        .filter((possibleFile: string) => (possibleFile.indexOf("report") === -1 && !MERGED_FILE_REGEX.test(possibleFile)))
         .map((possibleFile: string) => rootPrefix + possibleFile);
 
     // The one directly in the coverage root is the merged file of an earlier run (which is written there),

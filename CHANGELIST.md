@@ -2,6 +2,10 @@
 
 ## Changelog
 
+# v0.2.0 Dec 31st, 2026
+
+## Changelog
+
 - [Feature] Added the new `@nevware21/rollup-pre-proc` package, a Rollup plugin that applies the `ts-preproc` directives in memory during the build.
   - Applies the directives to each source file (`transform` hook), with source map support.
   - Supports Rollup 3, 4 and 5 (the `rollup` peer dependency is `>=3.0.0 <6.0.0`).
@@ -15,7 +19,7 @@
   - The source maps have a mapping for each word (MagicString's `hires: "boundary"`). For a module whose lines are only commented out the plugin returns a `null` map ("the code was not moved") with Rollup 4.55 or later, which keeps the mappings as accurate and takes less time and memory, unless the code of a commented out line may still be used (such as after the end of a block comment or template literal, in a `.jsx` or `.tsx` module, or in any module when rollup's `jsx` option is set), the line ends with a CR only (before Rollup 5.0.3, as the earlier versions only count an LF as the end of a line) or the build has more than one instance of the plugin (as a later one may restore the line). The lines of the maps are counted as the version of rollup counts them: Rollup 5.0.3 and later also count a CR, a line separator (U+2028) and a paragraph separator (U+2029) as the end of a line. The maps can be turned off with `sourceMap: false` (a module whose code is not moved, as its lines are only commented out, then keeps its mappings, while rollup reports a `SOURCEMAP_BROKEN` warning for one whose code is moved, such as by `removeExcluded` or in the cases above); the `processBundle` cleanup only generates them for an output with `sourcemap` set.
   - Exports the `rollupPreProc` plugin factory (there is no default export, and its options are the `IRollupPreProcOptions` type), and `processSource` and `buildContext` (with the `IProcessSourceOptions` and `IProcessResult` types) for other tools.
 - [Breaking] `@nevware21/ts-preproc`
-  - `preProcess` is now only available from the CommonJS builds (`main`), where it loads the CLI script; in the ES module builds (`module`) it throws an error. The library builds no longer include `globby` (from about 104 KB to about 14 KB), and the ES module builds do not refer to the CLI script, so a bundler does not include it.
+  - `preProcess` is now only available from the CommonJS builds (`main`), where it loads the CLI script; in the ES module builds (`module`) it throws an error. The library builds no longer include `globby` (from about 104 KB to about 15 KB), and the ES module builds do not refer to the CLI script, so a bundler does not include it.
   - The `ts-preproc` CLI script (`dist/bin/ts-preproc.js`) only runs the command when it is run; loading it with `require` no longer runs the command, and returns its exports (`preProcess`) instead.
   - Now requires Node.js 18 or later (the `engines` field), as the CI already did.
 - [Feature] `@nevware21/ts-preproc`
@@ -74,6 +78,7 @@
 - [Bug] `@nevware21/coverage-tools`
   - `merge-coverage` found no coverage files in a coverage root (`-c`) whose path contained a backslash (such as a Windows path) or a glob character (such as the parentheses of `C:/Program Files (x86)/...`), as the path was used as part of the glob pattern, and then replaced the merged `coverage-final.json` with an empty one (with exit code 0); the path is no longer read as a pattern.
   - `merge-coverage` also found no coverage files in a coverage root whose path contained `report` (such as `my-reports/coverage`), as it skips the files with `report` in their path, and replaced the merged `coverage-final.json` with an empty one; it now only checks the part of the path below the coverage root.
+  - `merge-coverage` also skipped the coverage file of a folder whose name only ends with `coverage` (such as `node-coverage/coverage-final.json`), as if it was a merged file; it now only skips the one of a folder that is named `coverage`.
   - `merge-coverage` also merged its own merged `coverage-final.json` of the earlier runs in a coverage root that is passed as a path that does not end with `coverage` (such as `-c results`, or `-c .` in a folder named `coverage`), so the hit counts increased with each run and the files that were no longer covered were kept; the `coverage-final.json` directly in the coverage root is now only used when there are no others to merge, and never when the coverage root is a folder named `coverage`.
   - `merge-coverage` replaced the merged `coverage-final.json` with an empty one whenever it found no coverage files to merge (such as when the only one is `coverage/coverage-final.json`); it now reports that there are none and writes nothing (the exit code is still 0).
   - `merge-coverage` removed a `//` inside a string of a coverage file (such as in a URL or the source of a source map) and the rest of its line as a comment (which failed with a JSON error), and a comma followed by a `}`, a `]` or another comma inside a string; a coverage file is now read as JSON, and the comments and trailing commas outside the strings are only removed from a file that is not valid JSON (where an empty `//` comment no longer removes the line that follows it, and a trailing comma followed by a `//` comment no longer fails).
@@ -96,6 +101,8 @@
   - Updated the bundled `@nevware21/ts-utils` to `0.21.4`, in the builds of `@nevware21/ts-preproc` and the CLI scripts of `@nevware21/coverage-tools` and `@nevware21/publish-npm`.
   - `@nevware21/ts-preproc` no longer installs or uses `globby`: the `ts-preproc` and `ts-preproc-restore` CLI scripts now bundle `fast-glob` (a devDependency), which `globby` uses to match the patterns, so the glob patterns of the group folders match in the same way. The latest `globby` declares that it needs Node.js 22, while `fast-glob` supports Node.js 8.6 and later.
   - `@nevware21/coverage-tools` no longer uses `globby` (which it installed, and also bundled into its CLI script): `merge-coverage` now finds the `coverage-final.json` files with the file system functions of Node.js. As before, it follows the links to other folders (now except a link to a folder that it is in) and skips the files and folders whose name starts with a `.`.
+
+[Full changelog](https://github.com/nevware21/ts-build-tools/compare/0.1.5...0.2.0)
 
 # v0.1.5 May 13th, 2026
 

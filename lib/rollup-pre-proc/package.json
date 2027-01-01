@@ -1,7 +1,7 @@
 {
     "name": "@nevware21/rollup-pre-proc",
     "description": "Rollup plugin for in-memory ts-preproc preprocessing with source map support.",
-    "version": "0.1.5",
+    "version": "0.2.0",
     "homepage": "https://github.com/nevware21/ts-build-tools",
     "license": "MIT",
     "author": {
@@ -69,15 +69,15 @@
         "rollup": ">=3.0.0 <6.0.0"
     },
     "dependencies": {
-        "@nevware21/ts-preproc": "0.1.5",
+        "@nevware21/ts-preproc": "0.2.0",
         "@rollup/pluginutils": "^5.6.0",
         "magic-string": "^0.30.10"
     },
     "devDependencies": {
         "@microsoft/api-extractor": "^7.34.4",
         "@nevware21/tripwire": ">= 0.1.8 < 2.x",
-        "@nevware21/coverage-tools": "0.1.5",
-        "@nevware21/publish-npm": "0.1.5",
+        "@nevware21/coverage-tools": "0.2.0",
+        "@nevware21/publish-npm": "0.2.0",
         "@rollup/plugin-commonjs": "^29.0.0",
         "@rollup/plugin-json": "^6.0.0",
         "@rollup/plugin-node-resolve": "^16.0.0",
